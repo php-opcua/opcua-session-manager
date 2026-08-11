@@ -1,5 +1,46 @@
 # Changelog
 
+## [4.5.0] - 2026-08-11
+
+Lock-step release with `php-opcua/opcua-client` v4.5.0 — the core's security-hardening release. Two core changes reach across the IPC boundary and are handled here: subscription notifications are now typed objects instead of associative arrays, and the server certificate is bound to the endpoint's `ApplicationUri`. The IPC wire format is unchanged in both cases.
+
+### Changed
+
+- Bumped `php-opcua/opcua-client` from `^4.4.0` to `^4.5.0`.
+- `SessionManagerDaemon::VERSION` bumped to `4.5.0`.
+
+### Added — typed notification serialization
+
+The core's `PublishResult::$notifications` now holds `DataChangeNotification` / `EventNotification` objects instead of `['type' => 'DataChange', …]` arrays. `TypeSerializer` handles both ends of that:
+
+- `serializeDataChangeNotification()` and `serializeEventNotification()`, wired into the generic `serialize()` dispatch. Without them a Publish response carrying any notification hit the `serialize()` fallback and aborted the daemon's reply with `SerializationException`.
+- `deserializeNotification()` rebuilds the typed object from the wire payload; `deserializePublishResult()` runs every entry through it, so `ManagedClient::publish()` returns a `PublishResult` whose `notifications` are real `DataChangeNotification` / `EventNotification` instances with decoded `DataValue` / `Variant` members — previously it handed back the raw serialized arrays, which never matched the DTO's declared type.
+- **The IPC payload shape is unchanged.** Notifications keep the `{type, clientHandle, dataValue|eventFields}` envelope the daemon has emitted since v4.0, so a v4.5 `ManagedClient` decodes a v4.4 daemon's Publish reply, and a v4.4 `ManagedClient` still reads a v4.5 daemon's.
+- An unknown `type` discriminator now raises `SerializationException` instead of silently producing a malformed result.
+
+### Added — ApplicationUri verification
+
+The core now requires the server certificate's SAN `ApplicationUri` to match the `ApplicationUri` the endpoint declares during discovery, throwing `UntrustedCertificateException` on mismatch. The check is **on by default**, so the opt-out is surfaced through the whole daemon stack:
+
+- `ManagedClient::verifyApplicationUri(bool $enabled = true)` — mirrors `ClientBuilder::verifyApplicationUri()`, forwarded to the daemon in the `open` config.
+- `SessionConfig::$verifyApplicationUri` — new nullable field, round-tripped by `fromArray()` / `toArray()` and preserved by `sanitized()`. Null leaves the builder at its own default.
+- `CommandHandler::buildClientFromConfig()` applies it to the session's `ClientBuilder`.
+- `TypeSerializer` round-trips the new `EndpointDescription::$applicationUri` so `getEndpoints()` results carry it across IPC. Payloads without the key deserialize to `null` (forwards- and backwards-compatible).
+
+### Fixed
+
+- `CommandHandlerAutoConnectTest` stubbed `createEventMonitoredItem()` without an explicit return value. Now that `MonitoredItemResult` is `final` in the core, PHPUnit can no longer auto-generate a doubled return and raised `RuntimeException`. The test provides a real `MonitoredItemResult`.
+
+### Tests
+
+- New `tests/Unit/NotificationSerializationTest.php` (17 tests): `DataChangeNotification` / `EventNotification` serialize + roundtrip, mixed-notification `PublishResult` roundtrip, pre-v4.5 wire-shape decoding, unknown-discriminator rejection, `applicationUri` roundtrip (populated / null / key absent), and the `verifyApplicationUri` config path across `SessionConfig` and `ManagedClient`.
+
+### Compatibility
+
+- **IPC protocol unchanged.** No new commands, no envelope change; version skew in either direction keeps working for everything except the new `verifyApplicationUri` config key, which a pre-v4.5 daemon ignores (`SessionConfig::fromArray()` has always ignored unknown keys).
+- **Inherited breaking change.** Application code reading `$publishResult->notifications` must move from array offsets to properties — `$n['type'] === 'DataChange'` becomes `$n instanceof DataChangeNotification`, `$n['dataValue']` becomes `$n->dataValue`. See `docs/recipes/upgrading-to-v4.5.md`.
+- **Inherited security default.** Connections to servers whose certificate SAN `ApplicationUri` disagrees with their advertised `ApplicationDescription` now fail. Set `verifyApplicationUri(false)` per session if a server has a misconfigured SAN extension.
+
 ## [4.4.0] - 2026-05-28
 
 Lock-step release with `php-opcua/opcua-client` v4.4.0. Surfaces the three new module families the core introduced — HistoryUpdate, File Transfer, Aggregate — as explicit typed methods on `ManagedClient`, so IDE autocomplete and static analysis see them the same way they see the rest of the OPC UA service set. Daemon-side, every new method is reachable via the existing `invoke` IPC command — no protocol change.

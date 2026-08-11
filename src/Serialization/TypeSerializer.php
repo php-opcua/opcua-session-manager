@@ -13,8 +13,10 @@ use PhpOpcua\Client\Module\Browse\BrowseResultSet;
 use PhpOpcua\Client\Types\BuiltinType;
 use PhpOpcua\Client\Module\ReadWrite\CallResult;
 use PhpOpcua\Client\Types\ConnectionState;
+use PhpOpcua\Client\Module\Subscription\DataChangeNotification;
 use PhpOpcua\Client\Types\DataValue;
 use PhpOpcua\Client\Types\EndpointDescription;
+use PhpOpcua\Client\Module\Subscription\EventNotification;
 use PhpOpcua\Client\Types\LocalizedText;
 use PhpOpcua\Client\Module\Subscription\MonitoredItemResult;
 use PhpOpcua\Client\Types\NodeClass;
@@ -116,6 +118,14 @@ class TypeSerializer
 
         if ($value instanceof PublishResult) {
             return $this->serializePublishResult($value);
+        }
+
+        if ($value instanceof DataChangeNotification) {
+            return $this->serializeDataChangeNotification($value);
+        }
+
+        if ($value instanceof EventNotification) {
+            return $this->serializeEventNotification($value);
         }
 
         if ($value instanceof BrowsePathResult) {
@@ -239,6 +249,7 @@ class TypeSerializer
                 'issuerEndpointUrl' => $t->issuerEndpointUrl,
                 'securityPolicyUri' => $t->securityPolicyUri,
             ], $endpoint->userIdentityTokens),
+            'applicationUri' => $endpoint->applicationUri,
         ];
     }
 
@@ -293,6 +304,27 @@ class TypeSerializer
             'moreNotifications' => $result->moreNotifications,
             'notifications' => $this->serialize($result->notifications),
             'availableSequenceNumbers' => $result->availableSequenceNumbers,
+        ];
+    }
+
+    public function serializeDataChangeNotification(DataChangeNotification $notification): array
+    {
+        return [
+            'type' => 'DataChange',
+            'clientHandle' => $notification->clientHandle,
+            'dataValue' => $this->serializeDataValue($notification->dataValue),
+        ];
+    }
+
+    public function serializeEventNotification(EventNotification $notification): array
+    {
+        return [
+            'type' => 'Event',
+            'clientHandle' => $notification->clientHandle,
+            'eventFields' => array_map(
+                fn(Variant $field) => $this->serializeVariant($field),
+                $notification->eventFields,
+            ),
         ];
     }
 
@@ -452,6 +484,7 @@ class TypeSerializer
             ), $data['userIdentityTokens'] ?? []),
             (string)($data['transportProfileUri'] ?? ''),
             (int)($data['securityLevel'] ?? 0),
+            $data['applicationUri'] ?? null,
         );
     }
 
@@ -527,9 +560,41 @@ class TypeSerializer
             (int)$data['subscriptionId'],
             (int)$data['sequenceNumber'],
             (bool)$data['moreNotifications'],
-            $data['notifications'] ?? [],
+            array_map(
+                fn(array $notification) => $this->deserializeNotification($notification),
+                $data['notifications'] ?? [],
+            ),
             array_map('intval', $data['availableSequenceNumbers'] ?? []),
         );
+    }
+
+    /**
+     * @param array $data
+     * @return DataChangeNotification|EventNotification
+     * @throws SerializationException If the payload carries an unknown notification discriminator.
+     */
+    public function deserializeNotification(array $data): DataChangeNotification|EventNotification
+    {
+        $type = $data['type'] ?? null;
+
+        if ($type === 'DataChange') {
+            return new DataChangeNotification(
+                (int)($data['clientHandle'] ?? 0),
+                $this->deserializeDataValue($data['dataValue'] ?? []),
+            );
+        }
+
+        if ($type === 'Event') {
+            return new EventNotification(
+                (int)($data['clientHandle'] ?? 0),
+                array_map(
+                    fn(array $field) => $this->deserializeVariant($field),
+                    $data['eventFields'] ?? [],
+                ),
+            );
+        }
+
+        throw new SerializationException('Cannot deserialize notification of type ' . get_debug_type($type));
     }
 
     public function deserializeBrowsePathResult(array $data): BrowsePathResult

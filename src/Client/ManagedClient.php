@@ -224,6 +224,22 @@ class ManagedClient implements OpcUaClientInterface
     }
 
     /**
+     * Require the server certificate's SAN ApplicationUri to match the one the
+     * endpoint declares in its ApplicationDescription. Mirrors
+     * {@see \PhpOpcua\Client\ClientBuilderInterface::verifyApplicationUri()};
+     * the daemon applies it when building the session's `ClientBuilder`.
+     *
+     * @param bool $enabled
+     * @return self
+     */
+    public function verifyApplicationUri(bool $enabled = true): self
+    {
+        $this->config['verifyApplicationUri'] = $enabled;
+
+        return $this;
+    }
+
+    /**
      * @param string $certDer DER-encoded certificate bytes.
      * @return void
      *

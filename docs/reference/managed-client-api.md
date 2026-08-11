@@ -70,6 +70,7 @@ Set before `connect()`; setters return `$this` for chaining.
 <!-- @method name="setTrustStorePath(string \$trustStorePath): self" returns="self" visibility="public" -->
 <!-- @method name="setTrustPolicy(?TrustPolicy \$policy): self" returns="self" visibility="public" -->
 <!-- @method name="autoAccept(bool \$enabled = true, bool \$force = false): self" returns="self" visibility="public" -->
+<!-- @method name="verifyApplicationUri(bool \$enabled = true): self" returns="self" visibility="public" -->
 
 Certificate paths must sit under the daemon's `--allowed-cert-dirs`
 when that flag is set — see

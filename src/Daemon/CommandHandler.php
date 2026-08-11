@@ -282,6 +282,9 @@ class CommandHandler
         if ($config->autoAccept !== null) {
             $builder->autoAccept($config->autoAccept, $config->autoAcceptForce ?? false);
         }
+        if ($config->verifyApplicationUri !== null) {
+            $builder->verifyApplicationUri($config->verifyApplicationUri);
+        }
         if ($config->autoDetectWriteType !== null) {
             $builder->setAutoDetectWriteType($config->autoDetectWriteType);
         }

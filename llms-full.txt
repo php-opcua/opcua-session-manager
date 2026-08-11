@@ -7,7 +7,7 @@ Repository: https://github.com/php-opcua/opcua-session-manager
 Packagist: https://packagist.org/packages/php-opcua/opcua-session-manager
 License: MIT
 PHP: >= 8.2
-Dependencies: php-opcua/opcua-client ^4.4, react/event-loop ^1.5, react/socket ^1.16, psr/log ^3.0, psr/simple-cache ^3.0
+Dependencies: php-opcua/opcua-client ^4.5, react/event-loop ^1.5, react/socket ^1.16, psr/log ^3.0, psr/simple-cache ^3.0
 
 ---
 
@@ -254,6 +254,8 @@ $items = $client->createMonitoredItems($sub->subscriptionId, [
 
 $response = $client->publish();
 // PublishResult: subscriptionId, sequenceNumber, moreNotifications, notifications, availableSequenceNumbers
+// notifications is DataChangeNotification[]|EventNotification[] since v4.5.0 (typed objects, not arrays):
+//   $n->clientHandle, $n->dataValue (DataChangeNotification) / $n->eventFields (EventNotification)
 
 $client->deleteMonitoredItems($sub->subscriptionId, [$items[0]->monitoredItemId]);
 $client->deleteSubscription($sub->subscriptionId);
@@ -349,7 +351,7 @@ Discovery/Cache: getEndpoints, discoverDataTypes, invalidateCache, flushCache
 ### Wire Pipeline (describe + invoke)
 
 - Wire format: every non-scalar typed value is `{"__t": "<id>", ...}` where `<id>` is registered on both sides. Unregistered `__t` values are rejected at decode — no `unserialize()` anywhere, no PHP gadget-chain surface.
-- Registry contents: core types (NodeId, QualifiedName, LocalizedText, DataValue, Variant, ExtensionObject, BrowseNode, ReferenceDescription, EndpointDescription, UserTokenPolicy) + core enums (BuiltinType, NodeClass, BrowseDirection, ConnectionState) + each loaded module's getSerializableTypes contribution (SubscriptionResult, TransferResult, MonitoredItemResult, MonitoredItemModifyResult, PublishResult, SetTriggeringResult, CallResult, BrowsePathResult, BrowsePathTarget, BrowseResultSet, AddNodesResult, BuildInfo, …).
+- Registry contents: core types (NodeId, QualifiedName, LocalizedText, DataValue, Variant, ExtensionObject, BrowseNode, ReferenceDescription, EndpointDescription, UserTokenPolicy) + core enums (BuiltinType, NodeClass, BrowseDirection, ConnectionState) + each loaded module's getSerializableTypes contribution (SubscriptionResult, TransferResult, MonitoredItemResult, MonitoredItemModifyResult, PublishResult, DataChangeNotification, EventNotification, SetTriggeringResult, CallResult, BrowsePathResult, BrowsePathTarget, BrowseResultSet, AddNodesResult, BuildInfo, …).
 - ManagedClient builds its own WireMessageCodec from the describe response — classes the daemon declares but the client cannot load are skipped (decode fails loudly if they appear in an invoke payload).
 - NodeManagement methods (addNodes, deleteNodes, addReferences, deleteReferences) delegate through invoke in v4.2.0 — they succeed only when the daemon opted into NodeManagementModule via ClientBuilder::addModule().
 
@@ -364,7 +366,7 @@ The IPC `query` command still goes through the legacy `TypeSerializer` path (wir
 
 ### Session Config DTO (v4.2.0)
 
-The `open` command's `config` payload is consumed through `PhpOpcua\SessionManager\Daemon\SessionConfig` — a readonly DTO with one typed property per knob (`opcuaTimeout`, `autoRetry`, `securityPolicy`, `username`/`password`, `clientCertPath`/`clientKeyPath`/`caCertPath`, `userCertPath`/`userKeyPath`, `trustStorePath`, `trustPolicy`, `autoAccept`/`autoAcceptForce`, `autoDetectWriteType`, `readMetadataCache`, `batchSize`, `defaultBrowseMaxDepth`, `securityMode`).
+The `open` command's `config` payload is consumed through `PhpOpcua\SessionManager\Daemon\SessionConfig` — a readonly DTO with one typed property per knob (`opcuaTimeout`, `autoRetry`, `securityPolicy`, `username`/`password`, `clientCertPath`/`clientKeyPath`/`caCertPath`, `userCertPath`/`userKeyPath`, `trustStorePath`, `trustPolicy`, `autoAccept`/`autoAcceptForce`, `verifyApplicationUri`, `autoDetectWriteType`, `readMetadataCache`, `batchSize`, `defaultBrowseMaxDepth`, `securityMode`).
 
 Helpers:
 - `SessionConfig::fromArray(array)` — parses the wire JSON with scalar coercion; unknown keys are silently ignored (forwards-compatible).
@@ -406,6 +408,8 @@ TypeSerializer handles bidirectional JSON ↔ OPC UA type conversion for IPC tra
 | CallResult | {"statusCode": 0, "inputArgumentResults": [...], "outputArguments": [...]} |
 | BrowseResultSet | {"references": [...], "continuationPoint": "..."} |
 | PublishResult | {"subscriptionId": 1, "sequenceNumber": 42, ...} |
+| DataChangeNotification | {"type": "DataChange", "clientHandle": 1, "dataValue": {...}} |
+| EventNotification | {"type": "Event", "clientHandle": 2, "eventFields": [...]} |
 | BrowsePathResult | {"statusCode": 0, "targets": [...]} |
 | TransferResult | {"statusCode": 0, "availableSequenceNumbers": [...]} |
 

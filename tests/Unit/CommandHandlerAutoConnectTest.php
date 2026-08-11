@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use PhpOpcua\Client\Client;
+use PhpOpcua\Client\Module\Subscription\MonitoredItemResult;
 use PhpOpcua\Client\Module\Subscription\SubscriptionResult;
 use PhpOpcua\SessionManager\Daemon\CommandHandler;
 use PhpOpcua\SessionManager\Daemon\Session;
@@ -40,7 +41,8 @@ describe('CommandHandler::autoConnectSession', function () {
             ->with(42, $this->callback(fn ($items) => count($items) === 1 && $items[0]['nodeId'] === 'ns=2;i=1001'));
         $client->expects($this->once())
             ->method('createEventMonitoredItem')
-            ->with(42, 'ns=0;i=2253', $this->anything(), 7);
+            ->with(42, 'ns=0;i=2253', $this->anything(), 7)
+            ->willReturn(new MonitoredItemResult(0, 1, 500.0, 10));
 
         $session = new Session('s1', $client, 'opc.tcp://localhost:4840', [], microtime(true));
         $this->store->create($session);

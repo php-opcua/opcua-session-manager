@@ -121,6 +121,7 @@ Redacted keys: `username`, `password`, `clientKeyPath`,
 | `trustPolicy`                | string   | `"fingerprint"`, `"fingerprint+expiry"`, `"full"` — **in session key** |
 | `autoAccept`                 | bool     | TOFU — **in session key**                               |
 | `autoAcceptForce`            | bool     | Re-accept rejected certs — **in session key**           |
+| `verifyApplicationUri`       | bool     | Bind the server certificate SAN `ApplicationUri` to the endpoint's `ApplicationDescription`; core default is `true` — **in session key** |
 
 > The four "secret" path fields (`password`, `clientKeyPath`,
 > `caCertPath`, `userKeyPath`) are stripped from the session

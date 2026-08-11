@@ -43,6 +43,7 @@ final readonly class SessionConfig
      * @param ?bool $autoAcceptForce Force auto-accept even when a previously seen server certificate mismatches.
      * @param ?bool $autoDetectWriteType Infer the OPC UA type on write() when not specified.
      * @param ?bool $readMetadataCache Cache metadata attribute reads on the underlying Client.
+     * @param ?bool $verifyApplicationUri Require the server certificate SAN ApplicationUri to match the endpoint's ApplicationDescription.
      */
     public function __construct(
         public ?float $opcuaTimeout = null,
@@ -64,6 +65,7 @@ final readonly class SessionConfig
         public ?bool $autoAcceptForce = null,
         public ?bool $autoDetectWriteType = null,
         public ?bool $readMetadataCache = null,
+        public ?bool $verifyApplicationUri = null,
     ) {
     }
 
@@ -96,6 +98,7 @@ final readonly class SessionConfig
             autoAcceptForce: isset($data['autoAcceptForce']) ? (bool) $data['autoAcceptForce'] : null,
             autoDetectWriteType: isset($data['autoDetectWriteType']) ? (bool) $data['autoDetectWriteType'] : null,
             readMetadataCache: isset($data['readMetadataCache']) ? (bool) $data['readMetadataCache'] : null,
+            verifyApplicationUri: isset($data['verifyApplicationUri']) ? (bool) $data['verifyApplicationUri'] : null,
         );
     }
 
@@ -146,6 +149,7 @@ final readonly class SessionConfig
             autoAcceptForce: $this->autoAcceptForce,
             autoDetectWriteType: $this->autoDetectWriteType,
             readMetadataCache: $this->readMetadataCache,
+            verifyApplicationUri: $this->verifyApplicationUri,
         );
     }
 }

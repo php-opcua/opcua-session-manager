@@ -229,7 +229,10 @@ $client->connect('opc.tcp://192.168.1.100:4840');
 
 $response = $client->publish();
 foreach ($response->notifications as $notif) {
-    echo "Handle {$notif['clientHandle']}: {$notif['dataValue']->getValue()}\n";
+    // DataChangeNotification | EventNotification since v4.5.0
+    if ($notif instanceof DataChangeNotification) {
+        echo "Handle {$notif->clientHandle}: {$notif->dataValue->getValue()}\n";
+    }
 }
 
 // Request N: keep polling...

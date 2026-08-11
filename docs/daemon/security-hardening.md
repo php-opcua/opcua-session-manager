@@ -150,6 +150,40 @@ applies to it for free.
 caches on upgrade — see
 [Recipes · Upgrading to v4.3](../recipes/upgrading-to-v4.3.md).
 
+## 10 — Session and channel hardening (inherited)
+
+**Background.** `opcua-client` v4.5.0 closed the remaining items of
+its security review. Every session the daemon opens gets them for
+free: the `CreateSessionResponse.serverSignature` is verified (Part 4
+§5.6.2 proof of possession) instead of being discarded, the ECDH
+ephemeral key signature is verified on ECC profiles before the key is
+used for nonce derivation, incoming secure-channel headers are checked
+against the negotiated `channelId` / `tokenId` with strictly increasing
+sequence numbers (anti-replay, Part 6 §6.7.2.4), and `FileTrustStore`
+compares stored certificates by SHA-256 rather than trusting the SHA-1
+fingerprint alone.
+
+**The one knob that reaches the IPC layer** is `ApplicationUri`
+binding. The core now requires the server certificate's SAN
+`ApplicationUri` to match the one the endpoint declares in its
+`ApplicationDescription` — so a certificate trusted for server A is
+not accepted from server B. It is on by default. For a server with a
+misconfigured SAN extension, opt out for that session only:
+
+<!-- @code-block language="php" label="php — per-session opt-out" -->
+```php
+$client = (new ManagedClient())->verifyApplicationUri(false);
+$client->open('opc.tcp://legacy-plc.example:4840');
+```
+<!-- @endcode-block -->
+
+The flag travels in the `open` command's `config` object as
+`verifyApplicationUri`, lands in `SessionConfig`, and is applied to
+that session's `ClientBuilder`. Leaving it unset keeps the core
+default. Treat the opt-out as a workaround for a broken server rather
+than a deployment default — it is the check that stops one server from
+presenting another's trusted certificate.
+
 ## What the daemon does **not** harden against
 
 - **A compromised PHP process** with the auth token. The token is

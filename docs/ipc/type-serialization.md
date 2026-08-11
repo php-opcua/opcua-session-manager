@@ -174,6 +174,8 @@ mirror the PHP DTO property-by-property:
 | `MonitoredItemModifyResult`  | `{statusCode, revisedSamplingInterval, revisedQueueSize}`                           |
 | `CallResult`                 | `{statusCode, inputArgumentResults, outputArguments}` — `outputArguments` is `Variant[]` |
 | `PublishResult`              | `{subscriptionId, sequenceNumber, moreNotifications, notifications, availableSequenceNumbers}` |
+| `DataChangeNotification`     | `{type: "DataChange", clientHandle, dataValue}` — one entry of `PublishResult.notifications` |
+| `EventNotification`          | `{type: "Event", clientHandle, eventFields}` — `eventFields` is `Variant[]`         |
 | `TransferResult`             | `{statusCode, availableSequenceNumbers}`                                            |
 | `BrowsePathResult`           | `{statusCode, targets}` — `targets` is `BrowsePathTarget[]`                         |
 | `BrowsePathTarget`           | `{targetId, remainingPathIndex}`                                                    |
@@ -184,6 +186,12 @@ mirror the PHP DTO property-by-property:
 
 Nested types follow their own shape rules — a `CallResult.outputArguments[0]`
 is a Variant object as documented above.
+
+`PublishResult.notifications` is a heterogeneous list: each entry is either
+a `DataChangeNotification` or an `EventNotification`, told apart by the
+`type` discriminator. Since `opcua-client` v4.5.0 both are typed PHP objects
+rather than associative arrays — the wire shape above is unchanged, so
+`ManagedClient` and daemon can be on either side of that bump.
 
 ## Enums
 
