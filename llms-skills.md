@@ -403,9 +403,10 @@ The user wants to change sampling intervals, queue sizes, or link monitored item
 
 ```php
 // Modify sampling interval on existing monitored items
+// Not a partial update: pass every parameter you want to keep.
 $results = $client->modifyMonitoredItems($sub->subscriptionId, [
-    ['monitoredItemId' => 1, 'samplingInterval' => 200.0],
-    ['monitoredItemId' => 2, 'queueSize' => 10],
+    ['monitoredItemId' => 1, 'clientHandle' => 1, 'samplingInterval' => 200.0, 'queueSize' => 1, 'discardOldest' => true],
+    ['monitoredItemId' => 2, 'clientHandle' => 2, 'samplingInterval' => 500.0, 'queueSize' => 10, 'discardOldest' => true],
 ]);
 
 // Set triggering — when item 1 changes, also report items 2 and 3
@@ -419,6 +420,7 @@ $result = $client->setTriggering(
 
 ### Important rules
 - `modifyMonitoredItems()` returns `MonitoredItemModifyResult[]` with `statusCode`, `revisedSamplingInterval`, `revisedQueueSize`
+- `modifyMonitoredItems()` is NOT a partial update — an omitted `clientHandle`, `queueSize`, `samplingInterval` or `discardOldest` is reset (handle → 0, queue → 1, sampling → publishing interval), exactly as with the direct `Client`; the call still returns Good
 - `setTriggering()` returns `SetTriggeringResult` with `addResults` and `removeResults`
 - These methods work identically to the direct `Client` — the daemon proxies them
 
