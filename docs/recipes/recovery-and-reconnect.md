@@ -102,6 +102,15 @@ service call simply takes longer. The recovery is best-effort:
   raises `ServiceException` for that subscription on the next
   call that touches it.
 
+**Writes and method calls are repeated too.** If only the response was
+lost, the server may execute them twice. Set their limit to `0` when a
+repetition is not acceptable: the daemon recovers the session and raises
+`ConnectionException`, and your code decides what to do.
+
+```php
+$client->setOperationRetries(write: 0, call: 0);   // before connect()
+```
+
 When recovery fails, application code falls back to the manual
 reconnect of pattern 1, or to the daemon-restart pattern below.
 

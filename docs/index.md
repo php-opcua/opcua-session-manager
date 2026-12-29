@@ -37,6 +37,7 @@
   - [IPC commands](./reference/ipc-commands.md)
   - [Exceptions](./reference/exceptions.md)
 - Recipes
+  - [Upgrading to v4.7](./recipes/upgrading-to-v4.7.md)
   - [Upgrading to v4.5](./recipes/upgrading-to-v4.5.md)
   - [Upgrading to v4.4](./recipes/upgrading-to-v4.4.md)
   - [Upgrading to v4.3](./recipes/upgrading-to-v4.3.md)

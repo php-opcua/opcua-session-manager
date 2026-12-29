@@ -9,6 +9,8 @@ use PhpOpcua\Client\Module\ReadWrite\CallResult;
 use PhpOpcua\Client\Types\ConnectionState;
 use PhpOpcua\Client\Types\DataValue;
 use PhpOpcua\Client\Module\Subscription\MonitoredItemResult;
+use PhpOpcua\Client\Module\Subscription\DataChangeNotification;
+use PhpOpcua\Client\Module\Subscription\EventNotification;
 use PhpOpcua\Client\Module\Subscription\PublishResult;
 use PhpOpcua\Client\Module\Subscription\SubscriptionResult;
 use PhpOpcua\Client\Module\Subscription\TransferResult;
@@ -190,6 +192,32 @@ describe('CommandHandler Query', function () {
 
             expect($result['success'])->toBeTrue();
             expect($result['data']['sequenceNumber'])->toBe(1);
+        });
+
+        it('serializes the notifications a republish returns', function () {
+            $client = $this->createStub(Client::class);
+            $client->method('republish')->willReturn([
+                'sequenceNumber' => 3,
+                'publishTime' => null,
+                'notifications' => [
+                    new DataChangeNotification(7, new DataValue(new Variant(BuiltinType::Int32, 42))),
+                    new EventNotification(9, [new Variant(BuiltinType::String, 'Overheating')]),
+                ],
+            ]);
+            $session = new Session('s1', $client, 'opc.tcp://localhost:4840', [], microtime(true));
+            $this->store->create($session);
+
+            $result = $this->handler->handle([
+                'command' => 'query', 'sessionId' => 's1', 'method' => 'republish',
+                'params' => [1, 3],
+            ]);
+
+            expect($result['success'])->toBeTrue();
+            expect($result['data']['notifications'])->toHaveCount(2);
+            expect($result['data']['notifications'][0]['type'])->toBe('DataChange');
+            expect($result['data']['notifications'][0]['clientHandle'])->toBe(7);
+            expect($result['data']['notifications'][1]['type'])->toBe('Event');
+            expect($result['data']['notifications'][1]['eventFields'][0]['value'])->toBe('Overheating');
         });
 
         it('queries flushCache', function () {
@@ -391,6 +419,37 @@ describe('CommandHandler Query', function () {
             ]);
 
             expect($session->getSubscriptionIds())->toBe([]);
+        });
+
+        it('keeps tracking subscriptions the reactivated session still owns (BadNothingToDo)', function () {
+            $callCount = 0;
+            $client = $this->createMock(Client::class);
+            $client->method('createSubscription')->willReturn(new SubscriptionResult(10, 500.0, 2400, 10));
+            $client->method('getAutoRetry')->willReturnCallback(function () use (&$callCount) {
+                $callCount++;
+                if ($callCount === 1) {
+                    throw new ConnectionException('Connection lost');
+                }
+                return 0;
+            });
+            $client->method('reconnect');
+            $client->expects($this->never())->method('republish');
+            $client->method('transferSubscriptions')
+                ->willReturn([new TransferResult(0x800F0000, [])]);
+
+            $session = new Session('s1', $client, 'opc.tcp://localhost:4840', [], microtime(true));
+            $this->store->create($session);
+
+            $this->handler->handle([
+                'command' => 'query', 'sessionId' => 's1', 'method' => 'createSubscription',
+                'params' => [500.0, 2400, 10, 0, true, 0],
+            ]);
+
+            $this->handler->handle([
+                'command' => 'query', 'sessionId' => 's1', 'method' => 'getAutoRetry', 'params' => [],
+            ]);
+
+            expect($session->getSubscriptionIds())->toBe([10]);
         });
 
     });

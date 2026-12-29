@@ -1,5 +1,64 @@
 # Changelog
 
+## [4.7.0] - 2026-12-29
+
+Lock-step with `php-opcua/opcua-client` v4.7.0, which fixes a password that could be sent in clear text and a session authentication token written to the logs. The daemon runs the core client and logs through it, so both fixes apply to it: **upgrade the daemon, restart it, and treat its existing logs as sensitive.**
+
+### Upgrade notes
+
+- **`TrustPolicy::Full` requires a CA certificate**, passed as the third argument of `setClientCertificate()`.
+- **A server that asks for an unencrypted password on a `Sign` endpoint is refused.** Use `SignAndEncrypt`.
+- **Responses over 16 MiB are refused.** Raise the limit with `setMaxMessageSize()`.
+- **Upgrade the daemon and the clients together.** An older daemon ignores the new options, `setOperationRetries()` included.
+
+### Security
+
+- **Credentials are hidden in stack traces.** Passwords, the IPC auth token and the commands that carry them are marked with `#[\SensitiveParameter]`.
+
+### Added
+
+- **`ManagedClient::setOperationRetries(read, write, call)`.** Forwarded in the `open` config as `operationRetries`. With a limit of `0` the daemon does not repeat the operation after recovering a lost connection either: until now it repeated every call once, so a write or a method call whose response was lost could be executed twice. The session is still recovered for the next call. Methods of modules reached through `invoke`, such as file transfers, follow the `call` limit. Without a limit the behaviour does not change.
+- **`ManagedClient::setMaxMessageSize()` and `setMaxPages()`.** Forwarded in the `open` config as `maxMessageSize`, `maxPages` and `maxEmptyPages`.
+- **PHP 8.6** in the unit and integration test matrices.
+- **`ManagedClient::setReactivateSession()`.** Forwarded in the `open` config as `reactivateSession` (`SessionConfig`) and applied by `CommandHandler`: when the daemon's client reconnects, it reactivates its session on the new secure channel (the core default) instead of creating a new one.
+- **`ManagedClient::setRecreateExpiredSession()` and `setRenewSecurityToken()`.** Forwarded in the `open` config as `recreateExpiredSession` / `renewSecurityToken` (`SessionConfig`) and applied by `CommandHandler` to the session's `ClientBuilder`. Both default to on in the core; set them to `false` to disable.
+
+- **`ManagedClient::setSessionTimeout()` / `getSessionTimeout()`.** The session timeout in milliseconds is forwarded in the `open` config as `sessionTimeout` (`SessionConfig::$sessionTimeout`) and applied by `CommandHandler` to the session's `ClientBuilder`. `getSessionTimeout()` returns the requested value, as `getTimeout()` does.
+
+- **`MonitoredItemResult` select clause results through IPC.** `TypeSerializer` serializes and restores `selectClauseResults`; payloads without the key deserialize to `[]`.
+
+- **`PublishResult` publish time and acknowledgement results through IPC.** `TypeSerializer` serializes `publishTime` (ISO 8601 with microseconds) and `acknowledgementResults`, and restores both, so `ManagedClient::publish()` exposes them as the core does. Payloads without the keys deserialize to `null` and `[]`.
+
+- **Data change filters and `discardOldest` through IPC.** `ManagedClient::createMonitoredItems()` sends `discardOldest` (default `true`) and `filter`, and the daemon's `BuiltInParamDeserializer` forwards both — `filter` also for `modifyMonitoredItems()` — casting `trigger`, `deadbandType` and `deadbandValue` and dropping filter keys that were not sent.
+
+### Changed
+
+- Minimum `php-opcua/opcua-client` dependency raised from `^4.5.0` to `^4.7.0`.
+- **Republished notifications reach the daemon's event listeners.** The core's `republish()` now dispatches `DataChangeReceived`, `EventNotificationReceived` and the alarm events with `republished: true`. In the daemon this includes the automatic recovery, which republishes every sequence number a transferred subscription still has available: notifications missed during the outage are now delivered to the configured dispatcher. A sequence number that auto-publish had received but not yet acknowledged is delivered again, flagged `republished`.
+
+### Fixed
+
+- **`wasSessionReused()` after `connectForceNew()`.** It kept the answer of the previous `connect()`; it now returns `false`.
+- **Closing a session stops its auto-publish at once.** The timer and the pending acknowledgements stayed in the daemon's memory.
+- **Session recovery kept subscriptions the reactivated session still owns.** With `php-opcua/opcua-client` reactivating the session on reconnect, `attemptSessionRecovery()` transfers the tracked subscriptions to the session that already owns them, and the server answers `BadNothingToDo` (`0x800F0000`, verified against UA-.NETStandard). `processTransferResults()` treated it as a failure and stopped tracking subscriptions that were still delivering data; it now keeps them.
+- **Whole-number `Double` and `Float` values came back as integers.** A `Variant` of type `Double` holding `111.0` crossed the IPC JSON as `111`, and `TypeSerializer::deserializeVariantValue()` returned it unchanged, so `ManagedClient::read()` gave `int 111` with a `Double` type while `2.5` stayed a float. `Double` and `Float` values — scalars and nested arrays — are now cast back to `float`; `null` stays `null`. Verified through the daemon against UA-.NETStandard: writing `111.0` to `DoubleValue` reads back `111.0`. This was the cause of the intermittent `reads DoubleValue` integration failure, which only failed when a previous test had left a whole number in that node.
+- **`ManagedClient::getAutoRetry()` reported a retry that never happened.** It returned `1` once a session was open and `autoRetry` was never set, while neither the daemon's client nor the core retries by default. It now returns `0`, matching `php-opcua/opcua-client`.
+- **`ManagedClient::republish()` returns typed notifications.** It converted only `publishTime` and passed `notifications` through as the arrays the daemon serialized. Now that `php-opcua/opcua-client` decodes retransmitted notifications, each entry is rebuilt with `TypeSerializer::deserializeNotification()` into the same `DataChangeNotification` / `EventNotification` objects `publish()` returns, status code and InfoBits included. No IPC change: the daemon already serialized them with the `{type, clientHandle, …}` envelope. Against a core that still returns an empty list, the result stays an empty list.
+- **Monitored items created through `ManagedClient` never reported data.** `ManagedClient::createMonitoredItems()` and the daemon's `BuiltInParamDeserializer` both defaulted `monitoringMode` to `0` (Disabled), while the core defaults to `2` (Reporting): every item created without an explicit mode — including through the fluent `MonitoredItemsBuilder` — was accepted with a Good status and then stayed silent, so `publish()` only ever returned keep-alives. The integration test had papered over it with a comment ("notifications may not arrive due to synchronous request/response nature"). `samplingInterval` (`250` vs the core's `-1`, the publishing interval) and `clientHandle` (`0` for every item vs the core's position + 1) diverged the same way. `ManagedClient` now sends the core's defaults, and the daemon forwards only the fields the caller sent, so the core applies its own defaults to anything missing. Subscriptions set up by auto-connect were not affected: they call the core client directly.
+
+### Tests
+
+- `CommandHandlerRetryLimitsTest` and `ClientOptionsTest`: retry limits after a recovery, new options up to the daemon's client, session key, credentials in stack traces.
+- `TypeSerializerTest`: whole-number `Double` and `Float` scalars, flat and multidimensional arrays keep `float` values across `json_encode` / `json_decode`, `null` stays `null`, `Int32` stays `int`. `WriteTest`: a `Double` written as `111.0` reads back as `111.0` through the daemon. Both fail with the previous deserializer. `ManagedClientIpcTest` expected the `Double` output argument `7.0` of `call()` to come back as `int 7`; it now expects `7.0`.
+- `ManagedClientIpcTest`: notifications serialized by the real `TypeSerializer` come back as typed objects with their status code intact; an empty list stays empty. `CommandHandlerQueryTest`: the daemon serializes the notifications a republish returns.
+- `CommandHandlerDeserializeTest` and `ManagedClientIpcTest`: `discardOldest` and `filter` are sent and forwarded with their types cast, for create and modify.
+- `ManagedClientIpcTest`: `createMonitoredItems()` sends the core's defaults for omitted fields and keeps explicit ones (the fake daemon can now record the requests it receives). `CommandHandlerDeserializeTest`: the daemon forwards only the monitored item fields that were sent, with their types cast. The integration test `publishes and receives a data change notification` now asserts that a `DataChangeNotification` actually arrives instead of only checking the response structure.
+
+### Compatibility
+
+- **Upgrade both ends.** A pre-fix `ManagedClient` sends `monitoringMode: 0` explicitly, so it keeps creating silent items even against a fixed daemon. A fixed `ManagedClient` sends explicit defaults, so it also works against an older daemon.
+- **Behaviour change for existing callers.** Items created without `monitoringMode` now report, their sampling interval follows the publishing interval, and each gets its own client handle. Code that relied on handle `0` for every item must pass `clientHandle` explicitly.
+
 ## [4.5.0] - 2026-08-11
 
 Lock-step release with `php-opcua/opcua-client` v4.5.0 — the core's security-hardening release. Two core changes reach across the IPC boundary and are handled here: subscription notifications are now typed objects instead of associative arrays, and the server certificate is bound to the endpoint's `ApplicationUri`. The IPC wire format is unchanged in both cases.

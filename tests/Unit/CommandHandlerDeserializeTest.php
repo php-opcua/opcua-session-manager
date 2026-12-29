@@ -7,6 +7,7 @@ use PhpOpcua\Client\Module\Browse\BrowseResultSet;
 use PhpOpcua\Client\Types\BuiltinType;
 use PhpOpcua\Client\Types\DataValue;
 use PhpOpcua\Client\Types\EndpointDescription;
+use PhpOpcua\Client\Module\Subscription\MonitoredItemModifyResult;
 use PhpOpcua\Client\Module\Subscription\MonitoredItemResult;
 use PhpOpcua\Client\Types\NodeId;
 use PhpOpcua\Client\Module\Subscription\PublishResult;
@@ -193,6 +194,60 @@ describe('CommandHandler deserializeParams', function () {
         ]);
 
         expect($result['success'])->toBeTrue();
+    });
+
+    it('passes only the monitored item fields the caller sent, so the client applies its own defaults', function () {
+        $captured = null;
+        $client = $this->createMock(Client::class);
+        $client->method('createMonitoredItems')->willReturnCallback(function (int $subscriptionId, array $items) use (&$captured) {
+            $captured = $items;
+
+            return [new MonitoredItemResult(0, 1, 250.0, 1), new MonitoredItemResult(0, 2, 100.0, 10)];
+        });
+        $session = new Session('s1', $client, 'opc.tcp://localhost:4840', [], microtime(true));
+        $this->store->create($session);
+
+        $result = $this->handler->handle([
+            'command' => 'query', 'sessionId' => 's1', 'method' => 'createMonitoredItems',
+            'params' => [1, [
+                ['nodeId' => ['ns' => 2, 'id' => 1001, 'type' => 'numeric']],
+                ['nodeId' => ['ns' => 2, 'id' => 1002, 'type' => 'numeric'], 'attributeId' => 13, 'samplingInterval' => 100, 'queueSize' => '10', 'clientHandle' => 7, 'monitoringMode' => 1, 'discardOldest' => 0, 'filter' => ['trigger' => '2', 'deadbandType' => 1, 'deadbandValue' => 5]],
+            ]],
+        ]);
+
+        expect($result['success'])->toBeTrue();
+        expect(array_keys($captured[0]))->toBe(['nodeId']);
+        expect($captured[1]['samplingInterval'])->toBe(100.0);
+        expect($captured[1]['queueSize'])->toBe(10);
+        expect($captured[1]['clientHandle'])->toBe(7);
+        expect($captured[1]['monitoringMode'])->toBe(1);
+        expect($captured[1]['attributeId'])->toBe(13);
+        expect($captured[1]['discardOldest'])->toBeFalse();
+        expect($captured[1]['filter'])->toBe(['trigger' => 2, 'deadbandType' => 1, 'deadbandValue' => 5.0]);
+    });
+
+    it('passes a data change filter through modifyMonitoredItems, keeping only the filter fields that were sent', function () {
+        $captured = null;
+        $client = $this->createMock(Client::class);
+        $client->method('modifyMonitoredItems')->willReturnCallback(function (int $subscriptionId, array $items) use (&$captured) {
+            $captured = $items;
+
+            return [new MonitoredItemModifyResult(0, 250.0, 1), new MonitoredItemModifyResult(0, 250.0, 1)];
+        });
+        $session = new Session('s1', $client, 'opc.tcp://localhost:4840', [], microtime(true));
+        $this->store->create($session);
+
+        $result = $this->handler->handle([
+            'command' => 'query', 'sessionId' => 's1', 'method' => 'modifyMonitoredItems',
+            'params' => [1, [
+                ['monitoredItemId' => 5, 'clientHandle' => 1, 'filter' => ['deadbandType' => '2', 'deadbandValue' => '10.5']],
+                ['monitoredItemId' => 6],
+            ]],
+        ]);
+
+        expect($result['success'])->toBeTrue();
+        expect($captured[0]['filter'])->toBe(['deadbandType' => 2, 'deadbandValue' => 10.5]);
+        expect($captured[1]['filter'])->toBeNull();
     });
 
     it('deserializes createEventMonitoredItem params', function () {

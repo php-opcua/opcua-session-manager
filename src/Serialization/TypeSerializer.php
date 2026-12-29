@@ -270,6 +270,7 @@ class TypeSerializer
             'monitoredItemId' => $result->monitoredItemId,
             'revisedSamplingInterval' => $result->revisedSamplingInterval,
             'revisedQueueSize' => $result->revisedQueueSize,
+            'selectClauseResults' => $result->selectClauseResults,
         ];
     }
 
@@ -304,6 +305,8 @@ class TypeSerializer
             'moreNotifications' => $result->moreNotifications,
             'notifications' => $this->serialize($result->notifications),
             'availableSequenceNumbers' => $result->availableSequenceNumbers,
+            'publishTime' => $result->publishTime?->format('Y-m-d\TH:i:s.uP'),
+            'acknowledgementResults' => $result->acknowledgementResults,
         ];
     }
 
@@ -528,6 +531,7 @@ class TypeSerializer
             (int)$data['monitoredItemId'],
             (float)$data['revisedSamplingInterval'],
             (int)$data['revisedQueueSize'],
+            array_map('intval', $data['selectClauseResults'] ?? []),
         );
     }
 
@@ -565,6 +569,8 @@ class TypeSerializer
                 $data['notifications'] ?? [],
             ),
             array_map('intval', $data['availableSequenceNumbers'] ?? []),
+            isset($data['publishTime']) ? new DateTimeImmutable($data['publishTime']) : null,
+            array_map('intval', $data['acknowledgementResults'] ?? []),
         );
     }
 
@@ -659,11 +665,25 @@ class TypeSerializer
 
         return match ($type) {
             BuiltinType::DateTime => new DateTimeImmutable($value),
+            BuiltinType::Double, BuiltinType::Float => $this->deserializeFloatValue($value),
             BuiltinType::NodeId => is_array($value) ? $this->deserializeNodeId($value) : $value,
             BuiltinType::QualifiedName => is_array($value) ? $this->deserializeQualifiedName($value) : $value,
             BuiltinType::LocalizedText => is_array($value) ? $this->deserializeLocalizedText($value) : $value,
             BuiltinType::ExtensionObject => is_array($value) && isset($value['typeId']) ? $this->deserializeExtensionObject($value) : $value,
             default => $value,
         };
+    }
+
+    /**
+     * @param mixed $value A number, or a nested array of numbers, as decoded from JSON.
+     * @return mixed
+     */
+    private function deserializeFloatValue(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_map(fn(mixed $item) => $item === null ? null : $this->deserializeFloatValue($item), $value);
+        }
+
+        return is_int($value) || is_float($value) || is_string($value) ? (float)$value : $value;
     }
 }

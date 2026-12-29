@@ -15,13 +15,17 @@ use PhpOpcua\Client\Types\EndpointDescription;
 use PhpOpcua\Client\Module\Subscription\MonitoredItemResult;
 use PhpOpcua\Client\Types\NodeClass;
 use PhpOpcua\Client\Types\NodeId;
+use PhpOpcua\Client\Types\Variant;
+use PhpOpcua\Client\Module\Subscription\DataChangeNotification;
+use PhpOpcua\Client\Module\Subscription\EventNotification;
 use PhpOpcua\Client\Module\Subscription\PublishResult;
 use PhpOpcua\Client\Module\Subscription\SubscriptionResult;
 use PhpOpcua\Client\Module\Subscription\TransferResult;
 use PhpOpcua\SessionManager\Client\ManagedClient;
 use PhpOpcua\SessionManager\Exception\DaemonException;
+use PhpOpcua\SessionManager\Serialization\TypeSerializer;
 
-function startFakeDaemon(array $responses): array
+function startFakeDaemon(array $responses, ?string $recordPath = null): array
 {
     $socketPath = sys_get_temp_dir() . '/opcua_mc_test_' . bin2hex(random_bytes(4)) . '.sock';
 
@@ -53,6 +57,10 @@ function startFakeDaemon(array $responses): array
                     break;
                 }
                 $data .= $chunk;
+            }
+
+            if ($recordPath !== null) {
+                file_put_contents($recordPath, $data, FILE_APPEND);
             }
 
             fwrite($conn, json_encode($responseData) . "\n");
@@ -249,6 +257,42 @@ describe('ManagedClient IPC', function () {
             }
         });
 
+        it('createMonitoredItems sends the client defaults for omitted fields', function () {
+            $record = tempnam(sys_get_temp_dir(), 'opcua_mc_req_');
+            $daemon = startFakeDaemon([
+                ['success' => true, 'data' => [
+                    ['statusCode' => 0, 'monitoredItemId' => 1, 'revisedSamplingInterval' => 250.0, 'revisedQueueSize' => 1],
+                    ['statusCode' => 0, 'monitoredItemId' => 2, 'revisedSamplingInterval' => 100.0, 'revisedQueueSize' => 1],
+                ]],
+            ], $record);
+
+            try {
+                $client = connectFakeClient($daemon['socketPath']);
+                $client->createMonitoredItems(1, [
+                    ['nodeId' => 'i=2258'],
+                    ['nodeId' => 'i=2259', 'samplingInterval' => 100.0, 'clientHandle' => 42, 'monitoringMode' => 1, 'discardOldest' => false, 'filter' => ['deadbandType' => 1, 'deadbandValue' => 0.5]],
+                ]);
+            } finally {
+                stopFakeDaemon($daemon);
+            }
+
+            $request = json_decode(trim((string) file_get_contents($record)), true);
+            @unlink($record);
+            $items = $request['params'][1];
+
+            expect($items[0]['monitoringMode'])->toBe(2);
+            expect($items[0]['samplingInterval'])->toEqual(-1.0);
+            expect($items[0]['clientHandle'])->toBe(1);
+            expect($items[0]['queueSize'])->toBe(1);
+            expect($items[1]['monitoringMode'])->toBe(1);
+            expect($items[1]['samplingInterval'])->toEqual(100.0);
+            expect($items[1]['clientHandle'])->toBe(42);
+            expect($items[0]['discardOldest'])->toBeTrue();
+            expect($items[0]['filter'])->toBeNull();
+            expect($items[1]['discardOldest'])->toBeFalse();
+            expect($items[1]['filter'])->toBe(['deadbandType' => 1, 'deadbandValue' => 0.5]);
+        });
+
         it('createEventMonitoredItem deserializes MonitoredItemResult', function () {
             $daemon = startFakeDaemon([
                 ['success' => true, 'data' => ['statusCode' => 0, 'monitoredItemId' => 1, 'revisedSamplingInterval' => 250.0, 'revisedQueueSize' => 1]],
@@ -327,6 +371,51 @@ describe('ManagedClient IPC', function () {
             }
         });
 
+        it('republish rebuilds the notifications the daemon serialized', function () {
+            $wire = (new TypeSerializer())->serialize([
+                'sequenceNumber' => 3,
+                'publishTime' => null,
+                'notifications' => [
+                    new DataChangeNotification(7, new DataValue(new Variant(BuiltinType::Int32, 42), 0x00000480)),
+                    new EventNotification(9, [new Variant(BuiltinType::String, 'Overheating')]),
+                ],
+            ]);
+            $daemon = startFakeDaemon([
+                ['success' => true, 'data' => $wire],
+            ]);
+
+            try {
+                $client = connectFakeClient($daemon['socketPath']);
+                $result = $client->republish(1, 3);
+
+                expect($result['sequenceNumber'])->toBe(3);
+                expect($result['notifications'])->toHaveCount(2);
+                expect($result['notifications'][0])->toBeInstanceOf(DataChangeNotification::class);
+                expect($result['notifications'][0]->clientHandle)->toBe(7);
+                expect($result['notifications'][0]->dataValue->getValue())->toBe(42);
+                expect($result['notifications'][0]->dataValue->statusCode)->toBe(0x00000480);
+                expect($result['notifications'][1])->toBeInstanceOf(EventNotification::class);
+                expect($result['notifications'][1]->clientHandle)->toBe(9);
+                expect($result['notifications'][1]->eventFields[0]->value)->toBe('Overheating');
+            } finally {
+                stopFakeDaemon($daemon);
+            }
+        });
+
+        it('republish returns an empty list when nothing was retransmitted', function () {
+            $daemon = startFakeDaemon([
+                ['success' => true, 'data' => ['sequenceNumber' => 1, 'publishTime' => null, 'notifications' => []]],
+            ]);
+
+            try {
+                $client = connectFakeClient($daemon['socketPath']);
+
+                expect($client->republish(1, 1)['notifications'])->toBe([]);
+            } finally {
+                stopFakeDaemon($daemon);
+            }
+        });
+
         it('call deserializes CallResult', function () {
             $daemon = startFakeDaemon([
                 ['success' => true, 'data' => ['statusCode' => 0, 'inputArgumentResults' => [], 'outputArguments' => [['type' => 11, 'value' => 7.0, 'dimensions' => null]]]],
@@ -337,7 +426,7 @@ describe('ManagedClient IPC', function () {
                 $result = $client->call('i=2253', 'i=11492');
 
                 expect($result)->toBeInstanceOf(CallResult::class);
-                expect($result->outputArguments[0]->value)->toBe(7);
+                expect($result->outputArguments[0]->value)->toBe(7.0);
             } finally {
                 stopFakeDaemon($daemon);
             }
@@ -619,4 +708,4 @@ describe('ManagedClient IPC', function () {
 
     });
 
-})->skipOnWindows();
+})->skip(!function_exists('pcntl_fork'), 'Requires the pcntl extension');

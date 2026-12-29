@@ -6,6 +6,7 @@ namespace PhpOpcua\SessionManager\Daemon;
 
 use PhpOpcua\Client\ClientBuilder;
 use PhpOpcua\Client\Exception\ConnectionException;
+use PhpOpcua\Client\Module\ContinuationLimit;
 use PhpOpcua\Client\Security\SecurityMode;
 use PhpOpcua\Client\Security\SecurityPolicy;
 use PhpOpcua\Client\TrustStore\FileTrustStore;
@@ -19,6 +20,7 @@ use PhpOpcua\SessionManager\Serialization\ParamDeserializerRegistry;
 use PhpOpcua\SessionManager\Serialization\TypeSerializer;
 use InvalidArgumentException;
 use ReflectionClass;
+use SensitiveParameter;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -164,7 +166,7 @@ class CommandHandler
      * @param array $command
      * @return array
      */
-    public function handle(array $command): array
+    public function handle(#[SensitiveParameter] array $command): array
     {
         try {
             $type = $command['command'] ?? '';
@@ -189,7 +191,7 @@ class CommandHandler
         }
     }
 
-    private function handleOpen(array $command): array
+    private function handleOpen(#[SensitiveParameter] array $command): array
     {
         $endpointUrl = $command['endpointUrl'] ?? '';
         $forceNew = (bool)($command['forceNew'] ?? false);
@@ -249,8 +251,36 @@ class CommandHandler
         if ($config->opcuaTimeout !== null) {
             $builder->setTimeout($config->opcuaTimeout);
         }
+        if ($config->sessionTimeout !== null) {
+            $builder->setSessionTimeout($config->sessionTimeout);
+        }
+        if ($config->recreateExpiredSession !== null) {
+            $builder->setRecreateExpiredSession($config->recreateExpiredSession);
+        }
+        if ($config->renewSecurityToken !== null) {
+            $builder->setRenewSecurityToken($config->renewSecurityToken);
+        }
+        if ($config->reactivateSession !== null) {
+            $builder->setReactivateSession($config->reactivateSession);
+        }
         if ($config->autoRetry !== null) {
             $builder->setAutoRetry($config->autoRetry);
+        }
+        if ($config->operationRetries !== null) {
+            $builder->setOperationRetries(
+                $config->operationRetries['read'] ?? null,
+                $config->operationRetries['write'] ?? null,
+                $config->operationRetries['call'] ?? null,
+            );
+        }
+        if ($config->maxMessageSize !== null) {
+            $builder->setMaxMessageSize($config->maxMessageSize);
+        }
+        if ($config->maxPages !== null || $config->maxEmptyPages !== null) {
+            $builder->setMaxPages(
+                $config->maxPages ?? ContinuationLimit::MAX_PAGES,
+                $config->maxEmptyPages ?? ContinuationLimit::MAX_EMPTY_PAGES,
+            );
         }
         if ($config->batchSize !== null) {
             $builder->setBatchSize($config->batchSize);
@@ -305,12 +335,13 @@ class CommandHandler
         } catch (Throwable) {
         }
 
+        $this->autoPublisher?->stopSession($sessionId);
         $this->store->remove($sessionId);
 
         return $this->success(null);
     }
 
-    private function handleQuery(array $command): array
+    private function handleQuery(#[SensitiveParameter] array $command): array
     {
         $sessionId = $command['sessionId'] ?? '';
         $method = $command['method'] ?? '';
@@ -333,19 +364,57 @@ class CommandHandler
 
         $args = $this->deserializeParams($method, $params);
 
-        try {
-            $result = $session->client->$method(...$args);
-        } catch (ConnectionException $e) {
-            $recovered = $this->attemptSessionRecovery($session);
-            if (!$recovered) {
-                throw $e;
-            }
-            $result = $session->client->$method(...$args);
-        }
+        $result = $this->callWithRecovery($session, $method, $args);
 
         $this->trackSubscriptionChanges($session, $method, $args, $result);
 
         return $this->success($this->serializer->serialize($result));
+    }
+
+    /**
+     * Call a client method, recovering the session when the connection is lost.
+     *
+     * The call is repeated after the recovery, unless its retry limit is 0: the server may have executed it
+     * even though the response was lost. In that case the session is still recovered for the next call.
+     * Module methods reached through `invoke`, such as file transfers, follow the limit of method calls.
+     *
+     * @param Session $session
+     * @param string $method
+     * @param array $args
+     * @return mixed
+     *
+     * @throws ConnectionException If the connection is lost and the call was not repeated.
+     */
+    private function callWithRecovery(Session $session, string $method, #[SensitiveParameter] array $args): mixed
+    {
+        $repeat = $this->mayRepeat($session, $method);
+
+        if (!$repeat && !$session->client->isConnected()) {
+            $this->attemptSessionRecovery($session);
+        }
+
+        try {
+            return $session->client->$method(...$args);
+        } catch (ConnectionException $e) {
+            $recovered = $this->attemptSessionRecovery($session);
+            if (!$recovered || !$repeat) {
+                throw $e;
+            }
+        }
+
+        return $session->client->$method(...$args);
+    }
+
+    private function mayRepeat(Session $session, string $method): bool
+    {
+        $operation = match ($method) {
+            'read', 'readMulti' => 'read',
+            'write', 'writeMulti' => 'write',
+            'call' => 'call',
+            default => in_array($method, self::ALLOWED_METHODS, true) ? null : 'call',
+        };
+
+        return $operation === null || ($session->config['operationRetries'][$operation] ?? null) !== 0;
     }
 
     /**
@@ -404,6 +473,13 @@ class CommandHandler
         foreach ($results as $i => $result) {
             $subId = $subscriptionIds[$i] ?? null;
             if ($subId === null) {
+                continue;
+            }
+
+            if ($result->statusCode === 0x800F0000) {
+                $this->clientLogger->info('Subscription {subId} is still owned by the reactivated session', [
+                    'subId' => $subId,
+                ]);
                 continue;
             }
 
@@ -473,7 +549,7 @@ class CommandHandler
      * @param array $subscriptions Subscription definitions with monitored_items and event_monitored_items.
      * @return string|null The session ID, or null if connection failed.
      */
-    public function autoConnectSession(string $endpoint, array $config, array $subscriptions): ?string
+    public function autoConnectSession(string $endpoint, #[SensitiveParameter] array $config, array $subscriptions): ?string
     {
         $result = $this->handleOpen(['endpointUrl' => $endpoint, 'config' => $config]);
         if (!$result['success']) {
@@ -622,7 +698,7 @@ class CommandHandler
      * @throws SessionNotFoundException
      * @throws Throwable
      */
-    private function handleInvoke(array $command): array
+    private function handleInvoke(#[SensitiveParameter] array $command): array
     {
         $sessionId = $command['sessionId'] ?? '';
         $method = $command['method'] ?? '';
@@ -648,15 +724,7 @@ class CommandHandler
         $registry = $this->buildRegistryForClient($session->client);
         $args = array_map(fn ($v) => $registry->decode($v), $wireArgs);
 
-        try {
-            $result = $session->client->{$method}(...$args);
-        } catch (ConnectionException $e) {
-            $recovered = $this->attemptSessionRecovery($session);
-            if (! $recovered) {
-                throw $e;
-            }
-            $result = $session->client->{$method}(...$args);
-        }
+        $result = $this->callWithRecovery($session, $method, $args);
 
         return $this->success(['data' => $registry->encode($result)]);
     }
@@ -737,7 +805,7 @@ class CommandHandler
         return $message;
     }
 
-    private function validateCertPaths(array $config): void
+    private function validateCertPaths(#[SensitiveParameter] array $config): void
     {
         $certKeys = [
             'clientCertPath' => 'Client certificate',

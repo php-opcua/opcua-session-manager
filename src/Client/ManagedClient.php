@@ -6,6 +6,7 @@ namespace PhpOpcua\SessionManager\Client;
 
 use BadMethodCallException;
 use DateTimeImmutable;
+use InvalidArgumentException;
 use PhpOpcua\Client\Builder\BrowsePathsBuilder;
 use PhpOpcua\Client\Builder\MonitoredItemsBuilder;
 use PhpOpcua\Client\Builder\ReadMultiBuilder;
@@ -24,6 +25,7 @@ use PhpOpcua\Client\Types\BrowseDirection;
 use PhpOpcua\Client\Types\BrowseNode;
 use PhpOpcua\Client\Module\TranslateBrowsePath\BrowsePathResult;
 use PhpOpcua\Client\Module\Browse\BrowseResultSet;
+use PhpOpcua\Client\Module\ContinuationLimit;
 use PhpOpcua\Client\Types\BuiltinType;
 use PhpOpcua\Client\Module\Aggregate\AggregateFunction;
 use PhpOpcua\Client\Module\Aggregate\AggregateOptions;
@@ -40,6 +42,8 @@ use PhpOpcua\Client\Module\Subscription\MonitoredItemModifyResult;
 use PhpOpcua\Client\Module\Subscription\MonitoredItemResult;
 use PhpOpcua\Client\Types\NodeClass;
 use PhpOpcua\Client\Types\NodeId;
+use PhpOpcua\Client\Module\Subscription\DataChangeNotification;
+use PhpOpcua\Client\Module\Subscription\EventNotification;
 use PhpOpcua\Client\Module\Subscription\PublishResult;
 use PhpOpcua\Client\Module\Subscription\SetTriggeringResult;
 use PhpOpcua\Client\Module\Subscription\SubscriptionResult;
@@ -55,6 +59,7 @@ use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Psr\SimpleCache\CacheInterface;
+use SensitiveParameter;
 
 /**
  * Drop-in replacement for the OPC UA Client that proxies all operations to a long-running daemon over a Unix socket.
@@ -89,6 +94,8 @@ class ManagedClient implements OpcUaClientInterface
     private ?WireMessageCodec $wireCodec = null;
 
     private float $opcuaTimeout = 5.0;
+
+    private float $sessionTimeout = 120000.0;
     private ?int $autoRetry = null;
     private ?int $batchSize = null;
     private int $defaultBrowseMaxDepth = 10;
@@ -113,6 +120,7 @@ class ManagedClient implements OpcUaClientInterface
     public function __construct(
         private readonly string  $socketPath = '/tmp/opcua-session-manager.sock',
         private readonly float   $timeout = 30.0,
+        #[SensitiveParameter]
         private readonly ?string $authToken = null,
     )
     {
@@ -353,6 +361,59 @@ class ManagedClient implements OpcUaClientInterface
     }
 
     /**
+     * @param float $milliseconds Session timeout requested from the server.
+     * @return self
+     */
+    public function setSessionTimeout(float $milliseconds): self
+    {
+        $this->sessionTimeout = $milliseconds;
+        $this->config['sessionTimeout'] = $milliseconds;
+
+        return $this;
+    }
+
+    /**
+     * @return float
+     */
+    public function getSessionTimeout(): float
+    {
+        return $this->sessionTimeout;
+    }
+
+    /**
+     * @param bool $enabled Recreate the session and repeat the call once when the server reports it as no longer valid.
+     * @return self
+     */
+    public function setRecreateExpiredSession(bool $enabled = true): self
+    {
+        $this->config['recreateExpiredSession'] = $enabled;
+
+        return $this;
+    }
+
+    /**
+     * @param bool $enabled Renew the secure channel security token at 75% of its lifetime.
+     * @return self
+     */
+    public function setRenewSecurityToken(bool $enabled = true): self
+    {
+        $this->config['renewSecurityToken'] = $enabled;
+
+        return $this;
+    }
+
+    /**
+     * @param bool $enabled Reactivate the daemon client's session on the new secure channel when it reconnects.
+     * @return self
+     */
+    public function setReactivateSession(bool $enabled = true): self
+    {
+        $this->config['reactivateSession'] = $enabled;
+
+        return $this;
+    }
+
+    /**
      * @param int $maxRetries
      * @return self
      */
@@ -365,11 +426,72 @@ class ManagedClient implements OpcUaClientInterface
     }
 
     /**
+     * Set separate retry limits for reads, writes and method calls. Null follows {@see self::setAutoRetry()}.
+     *
+     * With 0 neither the daemon's client nor the daemon itself repeats the operation, so a write or a method
+     * call whose response was lost is not executed twice.
+     *
+     * @param ?int $read
+     * @param ?int $write
+     * @param ?int $call
+     * @return self
+     *
+     * @throws InvalidArgumentException If a limit is negative.
+     */
+    public function setOperationRetries(?int $read = null, ?int $write = null, ?int $call = null): self
+    {
+        $retries = array_filter(['read' => $read, 'write' => $write, 'call' => $call], fn(?int $limit) => $limit !== null);
+        self::assertNotNegative('The retry limit', ...array_values($retries));
+        $this->config['operationRetries'] = $retries;
+
+        return $this;
+    }
+
+    /**
+     * @param int $bytes Largest response the daemon's client accepts from the server; 0 removes the limit.
+     * @return self
+     *
+     * @throws InvalidArgumentException If the size is negative.
+     */
+    public function setMaxMessageSize(int $bytes): self
+    {
+        self::assertNotNegative('The maximum message size', $bytes);
+        $this->config['maxMessageSize'] = $bytes;
+
+        return $this;
+    }
+
+    /**
+     * Limit the result pages followed by browseAll(), browseRecursive() and the history reads.
+     *
+     * @param int $pages Pages accepted in total for one node; 0 removes the limit.
+     * @param int $emptyPages Empty pages in a row that stop the sequence; 0 removes the limit.
+     * @return self
+     *
+     * @throws InvalidArgumentException If a limit is negative.
+     */
+    public function setMaxPages(int $pages, int $emptyPages = ContinuationLimit::MAX_EMPTY_PAGES): self
+    {
+        self::assertNotNegative('The page limit', $pages, $emptyPages);
+        $this->config['maxPages'] = $pages;
+        $this->config['maxEmptyPages'] = $emptyPages;
+
+        return $this;
+    }
+
+    private static function assertNotNegative(string $label, int ...$values): void
+    {
+        if ($values !== [] && min($values) < 0) {
+            throw new InvalidArgumentException("{$label} cannot be negative");
+        }
+    }
+
+    /**
      * @return int
      */
     public function getAutoRetry(): int
     {
-        return $this->autoRetry ?? ($this->sessionId !== null ? 1 : 0);
+        return $this->autoRetry ?? 0;
     }
 
     /**
@@ -461,7 +583,7 @@ class ManagedClient implements OpcUaClientInterface
      * @param string $password
      * @return self
      */
-    public function setUserCredentials(string $username, string $password): self
+    public function setUserCredentials(string $username, #[SensitiveParameter] string $password): self
     {
         $this->config['username'] = $username;
         $this->config['password'] = $password;
@@ -539,6 +661,7 @@ class ManagedClient implements OpcUaClientInterface
         ]);
 
         $this->sessionId = $response['sessionId'];
+        $this->sessionReused = false;
     }
 
     /**
@@ -1052,16 +1175,19 @@ class ManagedClient implements OpcUaClientInterface
             return new MonitoredItemsBuilder($this, $subscriptionId);
         }
 
-        $serializedItems = array_map(fn(array $item) => [
+        $monitoredItems = array_values($monitoredItems);
+        $serializedItems = array_map(fn(array $item, int $index) => [
             'nodeId' => $this->serializer->serializeNodeId(
                 $this->resolveNodeIdParam($item['nodeId']),
             ),
             'attributeId' => $item['attributeId'] ?? 13,
-            'samplingInterval' => $item['samplingInterval'] ?? 250.0,
+            'samplingInterval' => $item['samplingInterval'] ?? -1.0,
             'queueSize' => $item['queueSize'] ?? 1,
-            'clientHandle' => $item['clientHandle'] ?? 0,
-            'monitoringMode' => $item['monitoringMode'] ?? 0,
-        ], $monitoredItems);
+            'clientHandle' => $item['clientHandle'] ?? $index + 1,
+            'monitoringMode' => $item['monitoringMode'] ?? 2,
+            'discardOldest' => $item['discardOldest'] ?? true,
+            'filter' => $item['filter'] ?? null,
+        ], $monitoredItems, array_keys($monitoredItems));
 
         $result = $this->query('createMonitoredItems', [$subscriptionId, $serializedItems]);
 
@@ -1117,7 +1243,7 @@ class ManagedClient implements OpcUaClientInterface
 
     /**
      * @param int $subscriptionId
-     * @param array<array{monitoredItemId: int, samplingInterval?: float, queueSize?: int, clientHandle?: int, discardOldest?: bool}> $itemsToModify
+     * @param array<array{monitoredItemId: int, samplingInterval?: float, queueSize?: int, clientHandle?: int, discardOldest?: bool, filter?: array{trigger?: int, deadbandType?: int, deadbandValue?: float}}> $itemsToModify
      * @return MonitoredItemModifyResult[]
      *
      * @throws ConnectionException
@@ -1200,9 +1326,14 @@ class ManagedClient implements OpcUaClientInterface
     }
 
     /**
+     * The daemon serializes the retransmitted notifications; they are rebuilt here
+     * into the same DataChangeNotification / EventNotification objects publish()
+     * returns. As with publish(), PSR-14 events are dispatched inside the daemon, to the
+     * dispatcher it was started with, flagged `republished`; none are dispatched in this process.
+     *
      * @param int $subscriptionId
      * @param int $retransmitSequenceNumber
-     * @return array{sequenceNumber: int, publishTime: ?DateTimeImmutable, notifications: array}
+     * @return array{sequenceNumber: int, publishTime: ?DateTimeImmutable, notifications: array<int, DataChangeNotification|EventNotification>}
      *
      * @throws ConnectionException
      * @throws ServiceException
@@ -1215,6 +1346,11 @@ class ManagedClient implements OpcUaClientInterface
         if (isset($result['publishTime']) && is_string($result['publishTime'])) {
             $result['publishTime'] = new DateTimeImmutable($result['publishTime']);
         }
+
+        $result['notifications'] = array_map(
+            fn(array $notification) => $this->serializer->deserializeNotification($notification),
+            $result['notifications'] ?? [],
+        );
 
         return $result;
     }
@@ -1374,7 +1510,7 @@ class ManagedClient implements OpcUaClientInterface
      * @throws ServiceException
      * @throws DaemonException
      */
-    private function sendCommand(array $command): mixed
+    private function sendCommand(#[SensitiveParameter] array $command): mixed
     {
         if ($this->authToken !== null) {
             $command['authToken'] = $this->authToken;

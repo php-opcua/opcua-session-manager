@@ -131,6 +131,20 @@ describe('TypeSerializer', function () {
             expect($variant->dimensions)->toBe([2, 2]);
         });
 
+        it('keeps whole-number Double and Float values as floats across JSON', function () {
+            $roundTrip = fn(Variant $variant) => $this->serializer->deserializeVariant(
+                json_decode(json_encode($this->serializer->serializeVariant($variant)), true),
+            );
+
+            expect($roundTrip(new Variant(BuiltinType::Double, 111.0))->value)->toBe(111.0);
+            expect($roundTrip(new Variant(BuiltinType::Float, 5.0))->value)->toBe(5.0);
+            expect($roundTrip(new Variant(BuiltinType::Double, 2.5))->value)->toBe(2.5);
+            expect($roundTrip(new Variant(BuiltinType::Double, [1.0, 2.5, 3.0]))->value)->toBe([1.0, 2.5, 3.0]);
+            expect($roundTrip(new Variant(BuiltinType::Double, [[1.0, 2.0], [3.0, 4.5]], [2, 2]))->value)->toBe([[1.0, 2.0], [3.0, 4.5]]);
+            expect($roundTrip(new Variant(BuiltinType::Double, null))->value)->toBeNull();
+            expect($roundTrip(new Variant(BuiltinType::Int32, 111))->value)->toBe(111);
+        });
+
         it('roundtrips a Boolean Variant', function () {
             $original = new Variant(BuiltinType::Boolean, true);
             $serialized = $this->serializer->serializeVariant($original);
@@ -357,6 +371,7 @@ describe('TypeSerializer', function () {
                 'monitoredItemId' => 100,
                 'revisedSamplingInterval' => 250.0,
                 'revisedQueueSize' => 1,
+                'selectClauseResults' => [],
             ]);
 
             $deserialized = $this->serializer->deserializeMonitoredItemResult($serialized);
@@ -433,9 +448,49 @@ describe('TypeSerializer', function () {
 
     });
 
+    describe('MonitoredItemResult select clause results', function () {
+
+        it('round-trips the select clause results of an event monitored item', function () {
+            $serialized = $this->serializer->serializeMonitoredItemResult(new MonitoredItemResult(0x80340000, 0, 0.0, 0, [0, 0x80340000, 0]));
+            expect($serialized['selectClauseResults'])->toBe([0, 0x80340000, 0]);
+
+            $deserialized = $this->serializer->deserializeMonitoredItemResult(json_decode(json_encode($serialized), true));
+            expect($deserialized->selectClauseResults)->toBe([0, 0x80340000, 0]);
+        });
+
+        it('deserializes a MonitoredItemResult without select clause results', function () {
+            $deserialized = $this->serializer->deserializeMonitoredItemResult([
+                'statusCode' => 0, 'monitoredItemId' => 1, 'revisedSamplingInterval' => 250.0, 'revisedQueueSize' => 1,
+            ]);
+
+            expect($deserialized->selectClauseResults)->toBe([]);
+        });
+    });
+
     // ── PublishResult ───────────────────────────────────────────────
 
     describe('PublishResult', function () {
+
+        it('round-trips the publish time and acknowledgement results of a PublishResult', function () {
+            $publishTime = new DateTimeImmutable('2026-09-14T10:15:30.123456+00:00');
+            $original = new PublishResult(1, 42, false, [], [], $publishTime, [0, 0x807A0000]);
+
+            $serialized = $this->serializer->serializePublishResult($original);
+            expect($serialized['acknowledgementResults'])->toBe([0, 0x807A0000]);
+
+            $deserialized = $this->serializer->deserializePublishResult(json_decode(json_encode($serialized), true));
+            expect($deserialized->publishTime?->format('Y-m-d\TH:i:s.uP'))->toBe('2026-09-14T10:15:30.123456+00:00');
+            expect($deserialized->acknowledgementResults)->toBe([0, 0x807A0000]);
+        });
+
+        it('deserializes a PublishResult without publish time or acknowledgement results', function () {
+            $deserialized = $this->serializer->deserializePublishResult([
+                'subscriptionId' => 1, 'sequenceNumber' => 2, 'moreNotifications' => false, 'notifications' => [], 'availableSequenceNumbers' => [],
+            ]);
+
+            expect($deserialized->publishTime)->toBeNull();
+            expect($deserialized->acknowledgementResults)->toBe([]);
+        });
 
         it('serializes and deserializes a PublishResult', function () {
             $original = new PublishResult(1, 42, false, [], [1, 2, 3]);

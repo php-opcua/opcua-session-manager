@@ -15,6 +15,7 @@ use React\Socket\ConnectionInterface;
 use React\Socket\ServerInterface;
 use React\Socket\SocketServer;
 use RuntimeException;
+use SensitiveParameter;
 use Throwable;
 
 /**
@@ -22,7 +23,7 @@ use Throwable;
  */
 class SessionManagerDaemon
 {
-    public const VERSION = '4.5.0';
+    public const VERSION = '4.7.0';
 
     private const MAX_BUFFER_SIZE = 1_048_576;
     private const MAX_FRAME_BYTES = 65_536;
@@ -58,6 +59,7 @@ class SessionManagerDaemon
         private readonly string  $socketPath,
         private readonly int     $timeout = 600,
         private readonly int     $cleanupInterval = 30,
+        #[SensitiveParameter]
         private readonly ?string $authToken = null,
         private readonly int     $maxSessions = 100,
         private readonly int     $socketMode = 0600,

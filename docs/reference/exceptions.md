@@ -8,7 +8,7 @@ see_also:
   - { href: 'https://github.com/php-opcua/opcua-client/blob/master/docs/reference/exceptions.md', meta: 'external', label: 'opcua-client — error handling' }
 
 prev: { label: 'IPC commands',           href: './ipc-commands.md' }
-next: { label: 'Upgrading to v4.5',      href: '../recipes/upgrading-to-v4.5.md' }
+next: { label: 'Upgrading to v4.7',      href: '../recipes/upgrading-to-v4.7.md' }
 ---
 
 # Exceptions

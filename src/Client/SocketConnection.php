@@ -7,6 +7,7 @@ namespace PhpOpcua\SessionManager\Client;
 use PhpOpcua\SessionManager\Exception\DaemonException;
 use PhpOpcua\SessionManager\Ipc\TransportFactory;
 use PhpOpcua\SessionManager\Ipc\TransportInterface;
+use SensitiveParameter;
 
 /**
  * Low-level IPC transport for sending JSON-encoded commands to the daemon.
@@ -27,7 +28,7 @@ class SocketConnection
      *
      * @throws DaemonException If the transport fails or the response is invalid.
      */
-    public static function send(string $endpoint, array $payload, float $timeout = 30.0): array
+    public static function send(string $endpoint, #[SensitiveParameter] array $payload, float $timeout = 30.0): array
     {
         self::assertUnixSocketExists($endpoint);
 
@@ -42,7 +43,7 @@ class SocketConnection
      * @return array
      * @throws DaemonException
      */
-    public static function sendVia(TransportInterface $transport, array $payload): array
+    public static function sendVia(TransportInterface $transport, #[SensitiveParameter] array $payload): array
     {
         try {
             $transport->connect();

@@ -57,6 +57,41 @@ describe('SessionConfig: fromArray', function () {
         expect($c->trustPolicy)->toBe('fingerprint');
     });
 
+    it('coerces and keeps the session timeout', function () {
+        $c = SessionConfig::fromArray(['sessionTimeout' => '15000']);
+
+        expect($c->sessionTimeout)->toBe(15000.0);
+        expect($c->toArray())->toBe(['sessionTimeout' => 15000.0]);
+        expect($c->sanitized()->sessionTimeout)->toBe(15000.0);
+        expect(SessionConfig::fromArray([])->sessionTimeout)->toBeNull();
+    });
+
+    it('coerces and keeps the expired session recreation flag', function () {
+        $c = SessionConfig::fromArray(['recreateExpiredSession' => 0]);
+
+        expect($c->recreateExpiredSession)->toBeFalse();
+        expect($c->toArray())->toBe(['recreateExpiredSession' => false]);
+        expect($c->sanitized()->recreateExpiredSession)->toBeFalse();
+        expect(SessionConfig::fromArray([])->recreateExpiredSession)->toBeNull();
+    });
+
+    it('coerces and keeps the security token renewal flag', function () {
+        $c = SessionConfig::fromArray(['renewSecurityToken' => '']);
+
+        expect($c->renewSecurityToken)->toBeFalse();
+        expect($c->toArray())->toBe(['renewSecurityToken' => false]);
+        expect($c->sanitized()->renewSecurityToken)->toBeFalse();
+        expect(SessionConfig::fromArray([])->renewSecurityToken)->toBeNull();
+    });
+
+    it('coerces and keeps the session reactivation flag', function () {
+        $c = SessionConfig::fromArray(['reactivateSession' => '0']);
+
+        expect($c->reactivateSession)->toBeFalse();
+        expect($c->toArray())->toBe(['reactivateSession' => false]);
+        expect($c->sanitized()->reactivateSession)->toBeFalse();
+    });
+
     it('silently ignores unknown keys (forwards-compatible)', function () {
         $c = SessionConfig::fromArray(['futureFlag' => true, 'autoRetry' => 2]);
 

@@ -656,8 +656,13 @@ $results = $client->transferSubscriptions([$subscriptionId]);
 if (\PhpOpcua\Client\Types\StatusCode::isGood($results[0]->statusCode)) {
     echo "Subscription transferred\n";
     
-    // Republish missed notifications
+    // Republish missed notifications: same objects publish() returns, no events dispatched
     $republished = $client->republish($subscriptionId, $lastSequenceNumber);
+    foreach ($republished['notifications'] as $notification) {
+        if ($notification instanceof \PhpOpcua\Client\Module\Subscription\DataChangeNotification) {
+            handle($notification->clientHandle, $notification->dataValue);
+        }
+    }
 }
 ```
 

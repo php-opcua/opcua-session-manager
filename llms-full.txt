@@ -7,7 +7,7 @@ Repository: https://github.com/php-opcua/opcua-session-manager
 Packagist: https://packagist.org/packages/php-opcua/opcua-session-manager
 License: MIT
 PHP: >= 8.2
-Dependencies: php-opcua/opcua-client ^4.5, react/event-loop ^1.5, react/socket ^1.16, psr/log ^3.0, psr/simple-cache ^3.0
+Dependencies: php-opcua/opcua-client ^4.7, react/event-loop ^1.5, react/socket ^1.16, psr/log ^3.0, psr/simple-cache ^3.0
 
 ---
 
@@ -156,6 +156,9 @@ $client = new ManagedClient(
 ```php
 $client->setTimeout(10.0);
 $client->setAutoRetry(3);
+$client->setOperationRetries(write: 0, call: 0); // never repeat writes and method calls when the response is lost, daemon recovery included
+$client->setMaxMessageSize(16 * 1024 * 1024); // largest server response, in bytes (default 16 MiB, 0 = unlimited)
+$client->setMaxPages(10000, 100); // pages, and empty pages in a row, followed by browseAll() and history reads (0 = unlimited)
 $client->setBatchSize(50);
 $client->setDefaultBrowseMaxDepth(20);
 $client->setSecurityPolicy(SecurityPolicy::Basic256Sha256); // or EccNistP256, EccNistP384, EccBrainpoolP256r1, EccBrainpoolP384r1
@@ -267,7 +270,8 @@ $client->deleteSubscription($sub->subscriptionId);
 $results = $client->transferSubscriptions([1, 2], sendInitialValues: true);
 // TransferResult[]: statusCode, availableSequenceNumbers
 
-$notifications = $client->republish(subscriptionId: 1, retransmitSequenceNumber: 42);
+$republished = $client->republish(subscriptionId: 1, retransmitSequenceNumber: 42);
+// $republished['notifications']: DataChangeNotification|EventNotification objects, same as publish(); no events dispatched
 ```
 
 ### History

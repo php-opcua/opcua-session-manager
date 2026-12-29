@@ -64,7 +64,11 @@ per-OS default without hardcoding.
 <!-- @param name="$timeout" type="float" default="30.0" -->
 IPC timeout in seconds. Bounds the per-call wait on the daemon —
 not the OPC UA timeout the daemon uses against the server. Set the
-OPC UA timeout via `setTimeout()` on the same client.
+OPC UA timeout via `setTimeout()` on the same client, and the session
+timeout requested from the server (milliseconds, default `120000`) via
+`setSessionTimeout()`. `setRecreateExpiredSession(false)` and
+`setRenewSecurityToken(false)` turn off the daemon client's automatic
+session recreation and security token renewal, both on by default.
 <!-- @endparam -->
 <!-- @param name="$authToken" type="?string" default="null" -->
 Shared secret expected by the daemon's auth check. Pass `null`

@@ -37,7 +37,11 @@ the keying view:
 | `userKeyPath`               | **NO**       | Nulled by `sanitized()`                                    |
 | `opcuaTimeout`              | yes          | Different per-call timeout = different client config      |
 | `autoRetry`                 | yes          | Different retry policy = different behavioural surface    |
+| `operationRetries`          | yes          | Same                                                      |
 | `batchSize`                 | yes          | Same                                                      |
+| `sessionTimeout`            | yes          | Same                                                      |
+| `recreateExpiredSession`, `renewSecurityToken`, `reactivateSession` | yes | Same                               |
+| `maxMessageSize`, `maxPages`, `maxEmptyPages` | yes | Same                                                     |
 | `defaultBrowseMaxDepth`     | yes          | Same                                                      |
 | `autoDetectWriteType`       | yes          | Same                                                      |
 | `readMetadataCache`         | yes          | Same                                                      |

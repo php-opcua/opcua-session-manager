@@ -73,6 +73,21 @@ describe('Write via ManagedClient', function () {
             }
         })->group('integration');
 
+        it('reads a whole-number Double back as a float', function () {
+            $client = null;
+            try {
+                $client = TestHelper::connectNoSecurity();
+                $nodeId = TestHelper::browseToNode($client, ['TestServer', 'DataTypes', 'Scalar', 'DoubleValue']);
+
+                expect(StatusCode::isGood($client->write($nodeId, 111.0, BuiltinType::Double)))->toBeTrue();
+                expect($client->read($nodeId)->getValue())->toBe(111.0);
+
+                $client->write($nodeId, 3.14159, BuiltinType::Double);
+            } finally {
+                TestHelper::safeDisconnect($client);
+            }
+        })->group('integration');
+
         it('writes a string to StringValue and reads it back', function () {
             $client = null;
             try {

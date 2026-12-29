@@ -119,6 +119,7 @@ to bypass session reuse.
       "clientCertPath": "/etc/opcua/client.pem",
       "clientKeyPath":  "/etc/opcua/client.key",
       "opcuaTimeout":   10.0,
+      "sessionTimeout": 600000.0,
       "autoRetry":      3
     },
     "authToken": "..."

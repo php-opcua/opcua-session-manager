@@ -176,14 +176,16 @@ class BuiltInParamDeserializer implements ParamDeserializerInterface
             ],
             'createMonitoredItems' => [
                 (int)$params[0],
-                array_map(fn(array $item) => [
+                array_map(fn(array $item) => array_filter([
                     'nodeId' => $this->serializer->deserializeNodeId($item['nodeId']),
-                    'attributeId' => $item['attributeId'] ?? 13,
-                    'samplingInterval' => $item['samplingInterval'] ?? 250.0,
-                    'queueSize' => $item['queueSize'] ?? 1,
-                    'clientHandle' => $item['clientHandle'] ?? 0,
-                    'monitoringMode' => $item['monitoringMode'] ?? 0,
-                ], $params[1]),
+                    'attributeId' => isset($item['attributeId']) ? (int)$item['attributeId'] : null,
+                    'samplingInterval' => isset($item['samplingInterval']) ? (float)$item['samplingInterval'] : null,
+                    'queueSize' => isset($item['queueSize']) ? (int)$item['queueSize'] : null,
+                    'clientHandle' => isset($item['clientHandle']) ? (int)$item['clientHandle'] : null,
+                    'monitoringMode' => isset($item['monitoringMode']) ? (int)$item['monitoringMode'] : null,
+                    'discardOldest' => isset($item['discardOldest']) ? (bool)$item['discardOldest'] : null,
+                    'filter' => isset($item['filter']) ? $this->deserializeDataChangeFilter($item['filter']) : null,
+                ], fn(mixed $value) => $value !== null), $params[1]),
             ],
             'createEventMonitoredItem' => [
                 (int)$params[0],
@@ -242,6 +244,7 @@ class BuiltInParamDeserializer implements ParamDeserializerInterface
                     'queueSize' => isset($item['queueSize']) ? (int)$item['queueSize'] : null,
                     'clientHandle' => isset($item['clientHandle']) ? (int)$item['clientHandle'] : null,
                     'discardOldest' => isset($item['discardOldest']) ? (bool)$item['discardOldest'] : null,
+                    'filter' => isset($item['filter']) ? $this->deserializeDataChangeFilter($item['filter']) : null,
                 ], $params[1]),
             ],
             'setTriggering' => [
@@ -272,5 +275,18 @@ class BuiltInParamDeserializer implements ParamDeserializerInterface
     private function deserializeNodeClasses(array $values): array
     {
         return array_map(fn(int $v) => NodeClass::from($v), $values);
+    }
+
+    /**
+     * @param array<string, mixed> $filter
+     * @return array{trigger?: int, deadbandType?: int, deadbandValue?: float}
+     */
+    private function deserializeDataChangeFilter(array $filter): array
+    {
+        return array_filter([
+            'trigger' => isset($filter['trigger']) ? (int)$filter['trigger'] : null,
+            'deadbandType' => isset($filter['deadbandType']) ? (int)$filter['deadbandType'] : null,
+            'deadbandValue' => isset($filter['deadbandValue']) ? (float)$filter['deadbandValue'] : null,
+        ], fn(mixed $value) => $value !== null);
     }
 }

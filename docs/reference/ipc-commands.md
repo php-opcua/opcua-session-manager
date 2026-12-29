@@ -122,6 +122,13 @@ Redacted keys: `username`, `password`, `clientKeyPath`,
 | `autoAccept`                 | bool     | TOFU — **in session key**                               |
 | `autoAcceptForce`            | bool     | Re-accept rejected certs — **in session key**           |
 | `verifyApplicationUri`       | bool     | Bind the server certificate SAN `ApplicationUri` to the endpoint's `ApplicationDescription`; core default is `true` — **in session key** |
+| `sessionTimeout`             | float    | Session timeout requested from the server, milliseconds — **in session key** |
+| `recreateExpiredSession`     | bool     | Recreate an expired session — **in session key**       |
+| `renewSecurityToken`         | bool     | Renew the security token — **in session key**          |
+| `reactivateSession`          | bool     | Reactivate the session when reconnecting — **in session key** |
+| `operationRetries`           | object   | Retry limits: `{"read": 1, "write": 0, "call": 0}`, every key optional — **in session key** |
+| `maxMessageSize`             | int      | Largest server response, bytes; `0` = no limit — **in session key** |
+| `maxPages`, `maxEmptyPages`  | int      | Result pages followed by `browseAll()` and history reads; `0` = no limit — **in session key** |
 
 > The four "secret" path fields (`password`, `clientKeyPath`,
 > `caCertPath`, `userKeyPath`) are stripped from the session

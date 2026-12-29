@@ -16,7 +16,7 @@ use Throwable;
  *
  * For each session that has at least one subscription, a self-rescheduling one-shot timer
  * calls {@see \PhpOpcua\Client\Client::publish()} periodically. The client's internal
- * {@see \PhpOpcua\Client\Client\ManagesSubscriptionsTrait::dispatchPublishEvents()} dispatches
+ * {@see \PhpOpcua\Client\Module\Subscription\SubscriptionModule::publish()} dispatches
  * PSR-14 events (DataChangeReceived, EventNotificationReceived, etc.) automatically.
  *
  * Acknowledgements are tracked internally and sent on each subsequent publish call.

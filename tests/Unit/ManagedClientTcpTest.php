@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Cross-OS unit test for the ManagedClient IPC error-mapping path.
  *
  * `ManagedClientIpcTest` uses `pcntl_fork()` + `unix://` sockets and is therefore
- * marked `->skipOnWindows()`. This file covers the same critical path — the
+ * skipped without the pcntl extension. This file covers the same critical path — the
  * exception mapping in `sendCommand()` — over the loopback TCP transport, using
  * `proc_open()` to spawn a fake daemon in a child PHP process. Runs on Linux,
  * macOS, and Windows.

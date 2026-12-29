@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PhpOpcua\SessionManager\Ipc;
 
 use PhpOpcua\SessionManager\Exception\DaemonException;
+use SensitiveParameter;
 
 /**
  * Base class implementing the NDJSON framing loop on top of a PHP stream resource.
@@ -45,7 +46,7 @@ abstract class AbstractStreamTransport implements TransportInterface
     /**
      * {@inheritDoc}
      */
-    public function sendLine(string $payload): void
+    public function sendLine(#[SensitiveParameter] string $payload): void
     {
         if ($this->stream === null) {
             throw new DaemonException(sprintf(

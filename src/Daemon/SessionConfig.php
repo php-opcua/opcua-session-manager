@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PhpOpcua\SessionManager\Daemon;
 
+use SensitiveParameter;
+
 /**
  * Typed view of the `config` associative array exchanged on `open` IPC requests.
  *
@@ -25,7 +27,15 @@ final readonly class SessionConfig
 
     /**
      * @param ?float $opcuaTimeout Transport timeout in seconds for OPC UA requests.
+     * @param ?float $sessionTimeout Session timeout in milliseconds requested from the server.
+     * @param ?bool $recreateExpiredSession Recreate an expired session and repeat the call once.
+     * @param ?bool $renewSecurityToken Renew the secure channel security token at 75% of its lifetime.
+     * @param ?bool $reactivateSession Reactivate the session on the new secure channel when reconnecting.
      * @param ?int $autoRetry Automatic reconnect retries on failure.
+     * @param ?array<string, int> $operationRetries Retry limits by operation (`read`, `write`, `call`), overriding $autoRetry. 0 also stops the daemon from repeating the call after a recovery.
+     * @param ?int $maxMessageSize Largest response accepted from the server, in bytes. 0 means no limit.
+     * @param ?int $maxPages Result pages followed by browseAll() and history reads. 0 means no limit.
+     * @param ?int $maxEmptyPages Empty pages in a row accepted while following them. 0 means no limit.
      * @param ?int $batchSize Client-side batching size for readMulti / writeMulti.
      * @param ?int $defaultBrowseMaxDepth Default recursion depth for browseRecursive.
      * @param ?string $securityPolicy SecurityPolicy URI (`SecurityPolicy::from()` compatible value).
@@ -53,6 +63,7 @@ final readonly class SessionConfig
         public ?string $securityPolicy = null,
         public ?int $securityMode = null,
         public ?string $username = null,
+        #[SensitiveParameter]
         public ?string $password = null,
         public ?string $clientCertPath = null,
         public ?string $clientKeyPath = null,
@@ -66,6 +77,14 @@ final readonly class SessionConfig
         public ?bool $autoDetectWriteType = null,
         public ?bool $readMetadataCache = null,
         public ?bool $verifyApplicationUri = null,
+        public ?float $sessionTimeout = null,
+        public ?bool $recreateExpiredSession = null,
+        public ?bool $renewSecurityToken = null,
+        public ?bool $reactivateSession = null,
+        public ?array $operationRetries = null,
+        public ?int $maxMessageSize = null,
+        public ?int $maxPages = null,
+        public ?int $maxEmptyPages = null,
     ) {
     }
 
@@ -76,7 +95,7 @@ final readonly class SessionConfig
      * @param array<string, mixed> $data
      * @return self
      */
-    public static function fromArray(array $data): self
+    public static function fromArray(#[SensitiveParameter] array $data): self
     {
         return new self(
             opcuaTimeout: isset($data['opcuaTimeout']) ? (float) $data['opcuaTimeout'] : null,
@@ -99,7 +118,37 @@ final readonly class SessionConfig
             autoDetectWriteType: isset($data['autoDetectWriteType']) ? (bool) $data['autoDetectWriteType'] : null,
             readMetadataCache: isset($data['readMetadataCache']) ? (bool) $data['readMetadataCache'] : null,
             verifyApplicationUri: isset($data['verifyApplicationUri']) ? (bool) $data['verifyApplicationUri'] : null,
+            sessionTimeout: isset($data['sessionTimeout']) ? (float) $data['sessionTimeout'] : null,
+            recreateExpiredSession: isset($data['recreateExpiredSession']) ? (bool) $data['recreateExpiredSession'] : null,
+            renewSecurityToken: isset($data['renewSecurityToken']) ? (bool) $data['renewSecurityToken'] : null,
+            reactivateSession: isset($data['reactivateSession']) ? (bool) $data['reactivateSession'] : null,
+            operationRetries: self::parseOperationRetries($data['operationRetries'] ?? null),
+            maxMessageSize: isset($data['maxMessageSize']) ? (int) $data['maxMessageSize'] : null,
+            maxPages: isset($data['maxPages']) ? (int) $data['maxPages'] : null,
+            maxEmptyPages: isset($data['maxEmptyPages']) ? (int) $data['maxEmptyPages'] : null,
         );
+    }
+
+    /**
+     * Keep the known operations in a fixed order, so that equal limits give equal session keys.
+     *
+     * @param mixed $value
+     * @return ?array<string, int>
+     */
+    private static function parseOperationRetries(mixed $value): ?array
+    {
+        if (! is_array($value)) {
+            return null;
+        }
+
+        $retries = [];
+        foreach (['read', 'write', 'call'] as $operation) {
+            if (isset($value[$operation])) {
+                $retries[$operation] = (int) $value[$operation];
+            }
+        }
+
+        return $retries !== [] ? $retries : null;
     }
 
     /**
@@ -150,6 +199,14 @@ final readonly class SessionConfig
             autoDetectWriteType: $this->autoDetectWriteType,
             readMetadataCache: $this->readMetadataCache,
             verifyApplicationUri: $this->verifyApplicationUri,
+            sessionTimeout: $this->sessionTimeout,
+            recreateExpiredSession: $this->recreateExpiredSession,
+            renewSecurityToken: $this->renewSecurityToken,
+            reactivateSession: $this->reactivateSession,
+            operationRetries: $this->operationRetries,
+            maxMessageSize: $this->maxMessageSize,
+            maxPages: $this->maxPages,
+            maxEmptyPages: $this->maxEmptyPages,
         );
     }
 }

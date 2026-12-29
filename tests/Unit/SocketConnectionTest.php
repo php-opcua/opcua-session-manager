@@ -84,7 +84,7 @@ describe('SocketConnection', function () {
         } finally {
             unlink($tmpFile);
         }
-    })->skipOnWindows();
+    })->skip(!function_exists('pcntl_fork'), 'Requires the pcntl extension');
 
     it('throws on empty response when server closes without responding', function () {
         $server = createFakeServer(respond: false);
@@ -95,7 +95,7 @@ describe('SocketConnection', function () {
         } finally {
             cleanupFakeServer($server);
         }
-    })->skipOnWindows();
+    })->skip(!function_exists('pcntl_fork'), 'Requires the pcntl extension');
 
     it('throws on timeout when server holds connection open without responding', function () {
         $server = createFakeServer(respond: false, delayMs: 3000);
@@ -106,7 +106,7 @@ describe('SocketConnection', function () {
         } finally {
             cleanupFakeServer($server);
         }
-    })->skipOnWindows();
+    })->skip(!function_exists('pcntl_fork'), 'Requires the pcntl extension');
 
     it('throws on invalid JSON response', function () {
         $server = createFakeServer(respond: true, response: 'not-json{{{');
@@ -117,7 +117,7 @@ describe('SocketConnection', function () {
         } finally {
             cleanupFakeServer($server);
         }
-    })->skipOnWindows();
+    })->skip(!function_exists('pcntl_fork'), 'Requires the pcntl extension');
 
     it('throws on non-array JSON response', function () {
         $server = createFakeServer(respond: true, response: '"just a string"');
@@ -128,7 +128,7 @@ describe('SocketConnection', function () {
         } finally {
             cleanupFakeServer($server);
         }
-    })->skipOnWindows();
+    })->skip(!function_exists('pcntl_fork'), 'Requires the pcntl extension');
 
     it('returns decoded array on valid JSON response', function () {
         $server = createFakeServer(respond: true, response: json_encode(['success' => true, 'data' => 'ok']));
@@ -139,7 +139,7 @@ describe('SocketConnection', function () {
         } finally {
             cleanupFakeServer($server);
         }
-    })->skipOnWindows();
+    })->skip(!function_exists('pcntl_fork'), 'Requires the pcntl extension');
 
     it('sends JSON payload with newline delimiter', function () {
         $server = createFakeServer(respond: true, response: json_encode(['success' => true, 'data' => null]));
@@ -150,7 +150,7 @@ describe('SocketConnection', function () {
         } finally {
             cleanupFakeServer($server);
         }
-    })->skipOnWindows();
+    })->skip(!function_exists('pcntl_fork'), 'Requires the pcntl extension');
 
     it('routes a tcp:// endpoint through TcpLoopbackTransport (refuses non-loopback)', function () {
         expect(fn () => SocketConnection::send('tcp://192.168.1.1:9990', ['command' => 'ping'], 0.5))

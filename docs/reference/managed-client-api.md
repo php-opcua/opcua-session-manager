@@ -53,6 +53,9 @@ Set before `connect()`; setters return `$this` for chaining.
 
 <!-- @method name="setTimeout(float \$timeout): self" returns="self" visibility="public" -->
 <!-- @method name="setAutoRetry(int \$maxRetries): self" returns="self" visibility="public" -->
+<!-- @method name="setOperationRetries(?int \$read = null, ?int \$write = null, ?int \$call = null): self" returns="self" visibility="public" -->
+<!-- @method name="setMaxMessageSize(int \$bytes): self" returns="self" visibility="public" -->
+<!-- @method name="setMaxPages(int \$pages, int \$emptyPages = 100): self" returns="self" visibility="public" -->
 <!-- @method name="setBatchSize(int \$batchSize): self" returns="self" visibility="public" -->
 <!-- @method name="setDefaultBrowseMaxDepth(int \$maxDepth): self" returns="self" visibility="public" -->
 <!-- @method name="setAutoDetectWriteType(bool \$enabled): self" returns="self" visibility="public" -->

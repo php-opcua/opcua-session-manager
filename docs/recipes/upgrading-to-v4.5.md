@@ -7,7 +7,7 @@ see_also:
   - { href: '../daemon/security-hardening.md',    meta: '8 min' }
   - { href: 'https://github.com/php-opcua/opcua-client/blob/master/CHANGELOG.md', meta: 'external', label: 'opcua-client CHANGELOG' }
 
-prev: { label: 'Exceptions',                      href: '../reference/exceptions.md' }
+prev: { label: 'Upgrading to v4.7',               href: './upgrading-to-v4.7.md' }
 next: { label: 'Upgrading to v4.4',               href: './upgrading-to-v4.4.md' }
 ---
 

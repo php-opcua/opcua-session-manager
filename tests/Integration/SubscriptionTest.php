@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use PhpOpcua\Client\Module\Subscription\DataChangeNotification;
 use PhpOpcua\Client\Types\StatusCode;
 use PhpOpcua\SessionManager\Tests\Integration\Helpers\TestHelper;
 
@@ -51,7 +52,7 @@ describe('Subscription via ManagedClient', function () {
         }
     })->group('integration');
 
-    it('publishes and gets a valid response structure', function () {
+    it('publishes and receives a data change notification', function () {
         $client = null;
         try {
             $client = TestHelper::connectNoSecurity();
@@ -65,12 +66,16 @@ describe('Subscription via ManagedClient', function () {
             ]);
             $monId = $monResults[0]->monitoredItemId;
 
-            $pub = $client->publish();
+            $notification = null;
+            for ($i = 0; $i < 5 && $notification === null; $i++) {
+                $pub = $client->publish();
+                expect($pub->subscriptionId)->toBe($subId);
+                $notification = $pub->notifications[0] ?? null;
+            }
 
-            // Through the daemon IPC, notifications may not arrive due to
-            // synchronous request/response nature. Verify the publish response
-            // structure is correct.
-            expect($pub->subscriptionId)->toBe($subId);
+            expect($notification)->toBeInstanceOf(DataChangeNotification::class);
+            expect($notification->clientHandle)->toBe(1);
+            expect($notification->dataValue->getValue())->toBeInt();
 
             // Cleanup
             $client->deleteMonitoredItems($subId, [$monId]);
